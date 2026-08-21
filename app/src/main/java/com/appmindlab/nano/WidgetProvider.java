@@ -7,6 +7,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.util.Log;
 import android.widget.RemoteViews;
 
 /**
@@ -16,6 +17,8 @@ public class WidgetProvider extends AppWidgetProvider {
 
     @Override
     public void onReceive(Context context, Intent intent) {
+        Log.d(Const.TAG, "nano - WidgetProvider: onReceive() ");
+
         AppWidgetManager appWidgetManager = AppWidgetManager.getInstance(context);
         int[] appWidgetIds;
 
@@ -27,8 +30,8 @@ public class WidgetProvider extends AppWidgetProvider {
                     appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds[i], R.id.stack_view);
                 }
             }
-            else
-                onUpdate(context, appWidgetManager, appWidgetIds);
+
+            onUpdate(context, appWidgetManager, appWidgetIds);
         }
     }
 
@@ -57,6 +60,14 @@ public class WidgetProvider extends AppWidgetProvider {
 			 * should be a sibling of the collection view.
 			 */
             rv.setEmptyView(R.id.stack_view, R.id.empty_view);
+
+            /*
+             * Click empty view to refresh
+             */
+            intent = new Intent(Const.ACTION_UPDATE_WIDGET);
+            PendingIntent pendingIntent = PendingIntent.getBroadcast(
+                    context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            rv.setOnClickPendingIntent(R.id.empty_view, pendingIntent);
 
 			/*
 			 * Here we setup the a pending intent template. Individuals items of

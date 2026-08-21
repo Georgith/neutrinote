@@ -78,84 +78,82 @@ public class BackupWorker extends Worker {
         if (DisplayDBEntry.display_dbentry != null)
             return null;
 
-        // Run outside of the UI thread
-        Thread t = new Thread() {
-            public void run() {
-                // Basics
-                String status = Const.NULL_SYM;
+        // Basics
+        String status = Const.NULL_SYM;
 
-                // Preference editor
-                SharedPreferences.Editor editor = mSharedPreferences.edit();
+        // Preference editor
+        SharedPreferences.Editor editor = mSharedPreferences.edit();
 
-                // Misc
-                Intent newIntent;
+        // Misc
+        Intent newIntent;
 
-                Log.d(Const.TAG, "nano - BackupWorker started");
+        Log.d(Const.TAG, "nano - BackupWorker started");
 
-                // Open the database
-                mDatasource = new DataSource();
-                mDatasource.open();
+        // Open the database
+        acquireDataSource();
 
-                // Setup notification
-                setForegroundAsync(createForegroundInfo(Const.BACKUP_CHANNEL_DESC));
-                mNotifyManager = (NotificationManager) getApplicationContext().getSystemService(NOTIFICATION_SERVICE);
-                mBuilder = new NotificationCompat.Builder(getApplicationContext(), Const.BACKUP_CHANNEL_ID);
-                newIntent = new Intent(getApplicationContext(), MainActivity.class);
-                newIntent.setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-                mIntent = PendingIntent.getActivity(getApplicationContext(), 0, newIntent, PendingIntent.FLAG_IMMUTABLE);
+        // Setup notification
+        setForegroundAsync(createForegroundInfo(Const.BACKUP_CHANNEL_DESC));
+        mNotifyManager = (NotificationManager) getApplicationContext().getSystemService(NOTIFICATION_SERVICE);
+        mBuilder = new NotificationCompat.Builder(getApplicationContext(), Const.BACKUP_CHANNEL_ID);
+        newIntent = new Intent(getApplicationContext(), MainActivity.class);
+        newIntent.setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        mIntent = PendingIntent.getActivity(getApplicationContext(), 0, newIntent, PendingIntent.FLAG_IMMUTABLE);
 
-                try {
-                    ///////////////////////
-                    // 1. Backup app data
-                    ///////////////////////
-                    backupAppData(getApplicationContext());
+        try {
+            /////////////////////////
+            // 1. Clean up database
+            /////////////////////////
+            mDatasource.removeDuplicateRecords(Utils.fileNameAsTitle(getApplicationContext()));
 
-                    ////////////////////
-                    // 2. Backup files
-                    ////////////////////
+            ///////////////////////
+            // 2. Backup app data
+            ///////////////////////
+            backupAppData(getApplicationContext());
 
-                    Log.d(Const.TAG, "nano - BackupWorker: purging old backups... ");
+            ////////////////////
+            // 3. Backup files
+            ////////////////////
+            if (mMaxBackupCount > 0) {
+                // Purge old backups
+                Log.d(Const.TAG, "nano - BackupWorker: purging old backups... ");
 
-                    if (mMaxBackupCount > 0) {
-                        // Purge old backups
-                        purgeBackups();
+                purgeBackups();
 
-                        Log.d(Const.TAG, "nano - BackupWorker: backing up time-stamped folder... ");
+                Log.d(Const.TAG, "nano - BackupWorker: backing up time-stamped folder... ");
 
-                        // Time-stamped folder
-                        SimpleDateFormat sdf = new SimpleDateFormat(Const.DIRPATH_DATE_FORMAT, Locale.getDefault());
-                        mSubDirPath = sdf.format(new Date());
-                        status = backupFiles(getApplicationContext(), true);
-                    }
-
-                    // Purge deleted copies
-                    purgeDeletedCopies();
-
-                    Log.d(Const.TAG, "nano - BackupWorker: updating log status... ");
-
-                    // Save the log status
-                    editor.putString(Const.AUTO_BACKUP_LOG, status);
-                    editor.apply();
-
-                    // Update notification
-                    mBigTextStyle.bigText(status);
-                    mBuilder.setStyle(mBigTextStyle);
-                    mBuilder.setContentText(status).setProgress(0, 0, false);
-
-                    // Removes the progress bar
-                    mNotifyManager.notify(Const.BACKUP_NOTIFICATION_ID, mBuilder.build());
-                } catch (Exception e) {
-                    e.printStackTrace();
-                    mBuilder.setContentText(getApplicationContext().getResources().getString(R.string.error_backup));
-                }
-
-                // Clean up
-                mDatasource.close();
-
-                Log.d(Const.TAG, "nano - BackupWorker finished");
+                // Time-stamped folder
+                SimpleDateFormat sdf = new SimpleDateFormat(Const.DIRPATH_DATE_FORMAT, Locale.getDefault());
+                mSubDirPath = sdf.format(new Date());
+                status = backupFiles(getApplicationContext(), true);
             }
-        };
-        t.start();
+
+            // Purge deleted copies
+            purgeDeletedCopies();
+
+            Log.d(Const.TAG, "nano - BackupWorker: updating log status... ");
+
+            // Save the log status
+            editor.putString(Const.AUTO_BACKUP_LOG, status);
+            editor.putString(Const.BACKGROUND_LOG, status);
+            editor.apply();
+
+            // Update notification
+            mBigTextStyle.bigText(status);
+            mBuilder.setStyle(mBigTextStyle);
+            mBuilder.setContentText(status).setProgress(0, 0, false);
+
+            // Removes the progress bar
+            mNotifyManager.notify(Const.BACKUP_NOTIFICATION_ID, mBuilder.build());
+        } catch (Exception e) {
+            e.printStackTrace();
+            mBuilder.setContentText(getApplicationContext().getResources().getString(R.string.error_backup));
+        }
+
+        // Clean up
+        mDatasource.close();
+
+        Log.d(Const.TAG, "nano - BackupWorker finished");
 
         return Result.success();
     }
@@ -199,12 +197,16 @@ public class BackupWorker extends Worker {
         DBEntry entry;
         String content = "", app_data_file, app_settings_file;
         int count;
+        boolean sync = syncLocalRepo();
 
         // Set up file names
         app_data_file = Utils.makeFileName(context, Const.APP_DATA_FILE);
         app_settings_file = Utils.makeFileName(context, Const.APP_SETTINGS_FILE);
 
-        // 1. Backup app data
+        // 1. Remove app data conflicts
+        mDatasource.removeAppDataConflicts();
+
+        // 2. Backup app data
         results = mDatasource.getAllActiveContentlessRecords("title", "ASC");
         count = results.size();
 
@@ -220,12 +222,12 @@ public class BackupWorker extends Worker {
         results = mDatasource.getRecordByTitle(app_data_file);
         if (results.size() == 1) {
             entry = results.get(0);
-            mDatasource.updateRecord(entry.getId(), app_data_file, content, 0, null, true, app_data_file);
+            mDatasource.updateRecord(entry.getId(), app_data_file, content, 0, null, sync, app_data_file);
         } else if (results.size() == 0) {
-            mDatasource.createRecord(app_data_file, content, 0, null, true);
+            mDatasource.createRecord(app_data_file, content, 0, null, sync);
         }
 
-        // 2. Backup settings
+        // 3. Backup settings
         Map<String, ?> prefs = new TreeMap<>(PreferenceManager.getDefaultSharedPreferences(getApplicationContext()).getAll());
         String key, value;
         content = "";
@@ -234,7 +236,7 @@ public class BackupWorker extends Worker {
             value = pref.getValue().toString();
 
             // Skip log
-            if ((key.equals(Const.AUTO_BACKUP_LOG)) || (key.equals(Const.SYNC_LOG)) || (!key.startsWith(Const.PACKAGE)))
+            if ((key.equals(Const.AUTO_BACKUP_LOG)) || (key.equals(Const.AUTO_MIRROR_LOG)) || (key.equals(Const.BACKGROUND_LOG)) || (key.equals(Const.MIRROR_TIMESTAMP)) || (key.equals(Const.SYNC_LOG)) || (!key.startsWith(Const.PACKAGE)))
                 continue;
 
             // Skip local repository path (should only be saved via UI)
@@ -399,10 +401,19 @@ public class BackupWorker extends Worker {
         }
     }
 
+    // Acquire data source
+    protected void acquireDataSource() {
+        // Sanity check
+        if ((mDatasource == null) || (!mDatasource.isOpen())) {
+            mDatasource = new DataSource();
+            mDatasource.open();
+        }
+    }
+
     // Load preferences
     protected void loadPref() {
         try {
-            mSharedPreferences = PreferenceManager.getDefaultSharedPreferences(getApplicationContext());
+            mSharedPreferences = getApplicationContext().getSharedPreferences(Const.PACKAGE + "_preferences", Context.MODE_PRIVATE);
             mLocalRepoPath = mSharedPreferences.getString(Const.PREF_LOCAL_REPO_PATH, "");
             mBackupUri = Uri.parse(mSharedPreferences.getString(Const.PREF_BACKUP_URI, ""));
             mMaxBackupCount = Integer.parseInt(mSharedPreferences.getString(Const.PREF_MAX_BACKUP_COUNT, String.valueOf(Const.MAX_BACKUP_COUNT)));
@@ -413,5 +424,14 @@ public class BackupWorker extends Worker {
         catch (Exception e) {
             e.printStackTrace();
         }
+    }
+
+    // Sync local repo
+    protected boolean syncLocalRepo() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+            return true;
+        }
+
+        return false;
     }
 }

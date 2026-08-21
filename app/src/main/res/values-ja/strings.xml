@@ -68,6 +68,7 @@
     <string name="menu_save">保存</string>
     <string name="menu_revert">変更を破棄</string>
     <string name="menu_share">共有</string>
+    <string name="menu_mirror_pull">ミラーから読み込み</string>
 
     <string name="menu_edit_tools">ツールボックス</string>
     <string name="menu_markdown_symbols">マークダウンの記号</string>
@@ -103,8 +104,8 @@
     <string name="status_no_location_data">位置データが見つかりませんでした</string>
     <string name="status_no_status">ステータスが確認できません</string>
     <string name="status_no_change">変更なし</string>
-    <string name="status_no_note">ノートが見つかりません</string>
-    <string name="status_empty">¯\\_(ツ)_/¯\u000Aファイルがありません</string>
+    <string name="status_no_note">ノートが見つかりません\u0020≧(◕_◕)≦</string>
+    <string name="status_empty">¯\\_(ツ)_/¯\u000Aファイルがありません\u0020<font color="#00FF00">\u21BB</font></string>
 
     <string name="status_more_items">さらに表示...</string>
     <string name="status_imported_count">\u0020 個のアイテムが\u0020 からインポートされました</string>
@@ -167,10 +168,10 @@
 
     <string name="status_restart_app">neutriNoteを再起動してください</string>
 
-    <string name="widget_empty_view_text">記録がありません</string>
+    <string name="widget_empty_view_text">\u21BB記録がありません</string>
     <string name="status_empty_clipboard">クリップボードは空です</string>
 
-    <string name="scrapbook_paste">貼り付け</string>
+    <string name="scrapbook_write">書く</string>
     <string name="scrapbook_goto">移動</string>
     <string name="scrapbook_cancel">キャンセル</string>
     <string name="status_scrapbook_updated">\u0020は更新されました</string>
@@ -196,6 +197,7 @@
     <string name="error_network">ネットワークエラー</string>
     <string name="error_json">JSONパースエラー</string>
     <string name="error_resource_not_found">要求されたリソースが見つかりません</string>
+    <string name="error_no_app_to_open">このファイルを開くためのアプリが見つかりませんでした。</string>
     <string name="error_unexpected">予期せぬエラー</string>
     <string name="error_login">ログインに失敗しました。 ステータス: </string>
     <string name="error_empty_title">タイトルを指定してください</string>
@@ -334,6 +336,11 @@
     <string name="dialog_revert_message">最後に保存したバージョンまで変更を破棄しますか？</string>
     <string name="dialog_revert_ok">破棄する</string>
     <string name="dialog_revert_cancel">破棄を中止</string>
+    <string name="dialog_revert_neutral">ミラーから読み込み</string>
+
+    <string name="dialog_mirror_pull_message">ミラーバージョンをロードしますか？</string>
+    <string name="dialog_mirror_pull_ok">Ok</string>
+    <string name="dialog_mirror_pull_cancel">キャンセル</string>
 
     <string name="dialog_reload_title">リモート変更が検出されました</string>
     <string name="dialog_reload_message">再読込しますか？</string>
@@ -493,6 +500,7 @@
     <string name="dialog_show_shortcuts_title">ショートカット</string>
     <string name="dialog_show_shortcuts_not_found">見つかりません</string>
     <string name="dialog_show_shortcuts_ok">Ok</string>
+    <string name="dialog_show_shortcuts_neutral">移動</string>
 
     <string name="dialog_revision_summary_ok">Ok</string>
 
@@ -505,9 +513,9 @@
     <string name="button_ok">OK</string>
     <string name="button_cancel">キャンセル</string>
 
-    <string name="button_indent">\u2192</string>
+    <string name="button_indent">\u21FE</string>
     <string name="button_indent_description">インデント</string>
-    <string name="button_unindent">\u2190</string>
+    <string name="button_unindent">\u21FD</string>
     <string name="button_unindent_description">インデントを解除</string>
     <string name="button_hash">\u0023</string>
     <string name="button_asterisk">\u002A</string>
@@ -591,6 +599,9 @@
     <string name="button_image_description">画像を挿入</string>
     <string name="button_ocr">\uF140</string>
     <string name="button_ocr_description">OCR</string>
+
+    <string name="button_attach">\uF0C6</string>
+    <string name="button_attach_description">ファイルを添付する</string>
 
     <string name="button_define">\uF02D</string>
     <string name="button_define_description">定義を検索</string>

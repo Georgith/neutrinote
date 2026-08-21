@@ -68,6 +68,7 @@
     <string name="menu_save">Save</string>
     <string name="menu_revert">Revert</string>
     <string name="menu_share">Share</string>
+    <string name="menu_mirror_pull">Pull From Mirror</string>
 
     <string name="menu_edit_tools">Toolbox</string>
     <string name="menu_markdown_symbols">Markdown Symbols</string>
@@ -103,8 +104,8 @@
     <string name="status_no_location_data">No location data.</string>
     <string name="status_no_status">No status.</string>
     <string name="status_no_change">No change.</string>
-    <string name="status_no_note">No note found.</string>
-    <string name="status_empty">¯\\_(ツ)_/¯\u000ANo data.</string>
+    <string name="status_no_note">No note found.\u0020≧(◕_◕)≦</string>
+    <string name="status_empty">¯\\_(ツ)_/¯\u000ANo data.\u0020<font color="#00FF00">\u21BB</font></string>
 
     <string name="status_more_items">and more...</string>
     <string name="status_imported_count">\u0020item(s) imported from\u0020</string>
@@ -167,10 +168,10 @@
 
     <string name="status_restart_app">Please restart neutriNote.</string>
 
-    <string name="widget_empty_view_text">No record</string>
+    <string name="widget_empty_view_text">\u21BBNo record</string>
     <string name="status_empty_clipboard">Clipboard is empty.</string>
 
-    <string name="scrapbook_paste">Paste</string>
+    <string name="scrapbook_write">Write</string>
     <string name="scrapbook_goto">Go To</string>
     <string name="scrapbook_cancel">Cancel</string>
     <string name="status_scrapbook_updated">\u0020updated.</string>
@@ -196,6 +197,7 @@
     <string name="error_network">No network.</string>
     <string name="error_json">JSON error.</string>
     <string name="error_resource_not_found">Requested resource not found.</string>
+    <string name="error_no_app_to_open">No app found to open this.</string>
     <string name="error_unexpected">Unexpected error.</string>
     <string name="error_login">Login did not connect. Status is </string>
     <string name="error_empty_title">Please enter a title.</string>
@@ -334,6 +336,11 @@
     <string name="dialog_revert_message">Revert to the last version?</string>
     <string name="dialog_revert_ok">Revert</string>
     <string name="dialog_revert_cancel">Do not revert</string>
+    <string name="dialog_revert_neutral">Pull from mirror</string>
+
+    <string name="dialog_mirror_pull_message">Load mirrored version?</string>
+    <string name="dialog_mirror_pull_ok">Ok</string>
+    <string name="dialog_mirror_pull_cancel">Cancel</string>
 
     <string name="dialog_reload_title">Remote Change Detected</string>
     <string name="dialog_reload_message">Would you like to reload?</string>
@@ -493,6 +500,7 @@
     <string name="dialog_show_shortcuts_title">Shortcuts</string>
     <string name="dialog_show_shortcuts_not_found">Not found</string>
     <string name="dialog_show_shortcuts_ok">Ok</string>
+    <string name="dialog_show_shortcuts_neutral">Go To</string>
 
     <string name="dialog_revision_summary_ok">Ok</string>
 
@@ -505,9 +513,9 @@
     <string name="button_ok">OK</string>
     <string name="button_cancel">Cancel</string>
 
-    <string name="button_indent">\u2192</string>
+    <string name="button_indent">\u21FE</string>
     <string name="button_indent_description">Indent</string>
-    <string name="button_unindent">\u2190</string>
+    <string name="button_unindent">\u21FD</string>
     <string name="button_unindent_description">Unindent</string>
     <string name="button_hash">\u0023</string>
     <string name="button_asterisk">\u002A</string>
@@ -591,6 +599,9 @@
     <string name="button_image_description">Insert Image</string>
     <string name="button_ocr">\uF140</string>
     <string name="button_ocr_description">OCR</string>
+
+    <string name="button_attach">\uF0C6</string>
+    <string name="button_attach_description">Attach File</string>
 
     <string name="button_define">\uF02D</string>
     <string name="button_define_description">Define</string>

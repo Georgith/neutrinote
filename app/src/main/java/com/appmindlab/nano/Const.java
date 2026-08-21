@@ -42,6 +42,7 @@ public class Const {
     protected final static String PREF_NEW_NOTE_FILE_TYPE = "com.appmindlab.nano.pref_new_note_file_type";
     protected final static String PREF_CUSTOM_FILTERS = "com.appmindlab.nano.pref_custom_filters";
     protected final static String PREF_AUTO_SAVE = "com.appmindlab.nano.pref_auto_save";
+    protected final static String PREF_AUTO_SAVE_INTERVAL = "com.appmindlab.nano.pref_auto_save_interval";
     protected final static String PREF_LOCATION_AWARE = "com.appmindlab.nano.pref_location_aware";
     protected final static String PREF_LAZY_UPDATE = "com.appmindlab.nano.pref_lazy_update";
     protected final static String PREF_MATH_URL = "com.appmindlab.nano.pref_math_url";
@@ -49,6 +50,8 @@ public class Const {
     protected final static String PREF_SHOW_HIDDEN = "com.appmindlab.nano.pref_show_hidden";
     protected final static String PREF_ORDER_BY = "com.appmindlab.nano.pref_order_by";
     protected final static String PREF_ORDER_BY_DIRECTION = "com.appmindlab.nano.pref_order_by_direction";
+    protected final static String PREF_WIDGET_ORDER_BY = "com.appmindlab.nano.pref_widget_order_by";
+    protected final static String PREF_WIDGET_ORDER_BY_DIRECTION = "com.appmindlab.nano.pref_widget_order_by_direction";
     protected final static String PREF_STAR_AT_TOP = "com.appmindlab.nano.pref_star_at_top";
     protected final static String PREF_THEME = "com.appmindlab.nano.pref_theme";
     protected final static String PREF_LUX = "com.appmindlab.nano.pref_lux";
@@ -78,18 +81,23 @@ public class Const {
     protected final static String PREF_PREVIEW_MODE = "com.appmindlab.nano.pref_preview_mode";
     protected final static String PREF_CANVAS_STROKES = "com.appmindlab.nano.pref_canvas_strokes";
     protected final static String PREF_KEEP_DELETED_COPIES = "com.appmindlab.nano.pref_keep_deleted_copies";
+    protected final static String PREF_SYNC_MIRROR_DELETION = "com.appmindlab.nano.pref_sync_mirror_deletion";
     protected final static String PREF_MAX_DELETED_COPIES_AGE = "com.appmindlab.nano.pref_max_deleted_copies_age";
     protected final static String PREF_MAX_SYNC_LOG_FILE_SIZE = "com.appmindlab.nano.pref_max_sync_log_file_size";
     protected final static String PREF_MAX_SYNC_LOG_FILE_AGE = "com.appmindlab.nano.pref_max_sync_log_file_age";
-    protected final static String PREF_EVAL_BUILT_IN_VARIALBES = "com.appmindlab.nano.pref_eval_built_in_variables";
+    protected final static String PREF_EVAL_BUILT_IN_VARIABLES = "com.appmindlab.nano.pref_eval_built_in_variables";
     protected final static String PREF_LOW_SPACE_MODE = "com.appmindlab.nano.pref_low_space_mode";
     protected final static String PREF_PARSE_PYTHON = "com.appmindlab.nano.pref_parse_python";
     protected final static String PREF_PARSE_VUE = "com.appmindlab.nano.pref_parse_vue";
     protected final static String PREF_PARSE_ALPINE = "com.appmindlab.nano.pref_parse_alpine";
     protected final static String PREF_PARSE_MERMAID = "com.appmindlab.nano.pref_parse_mermaid";
+
+    protected final static String PREF_PARSE_TYPOGRAMS = "com.appmindlab.nano.pref_parse_typograms";
     protected final static String PREF_PROCESS_TEXT_MODE = "com.appmindlab.nano.pref_process_text_mode";
     protected final static String PREF_WORKING_SET_SIZE = "com.appmindlab.nano.pref_working_set_size";
     protected final static String PREF_LAB_MODE = "com.appmindlab.nano.pref_lab_mode";
+    protected final static String PREF_LAUNCHER_TAGS = "com.appmindlab.nano.pref_launcher_tags";
+
     protected final static String[] ALL_PREFS = {
             PREF_LOCAL_REPO_PATH,
             /* PREF_BACKUP_URI, */    // Excluded from preference backup
@@ -99,6 +107,7 @@ public class Const {
             PREF_NEW_NOTE_FILE_TYPE,
             PREF_CUSTOM_FILTERS,
             PREF_AUTO_SAVE,
+            PREF_AUTO_SAVE_INTERVAL,
             PREF_LOCATION_AWARE,
             PREF_LAZY_UPDATE,
             PREF_MATH_URL,
@@ -106,6 +115,8 @@ public class Const {
             PREF_SHOW_HIDDEN,
             PREF_ORDER_BY,
             PREF_ORDER_BY_DIRECTION,
+            PREF_WIDGET_ORDER_BY,
+            PREF_WIDGET_ORDER_BY_DIRECTION,
             PREF_STAR_AT_TOP,
             PREF_THEME,
             PREF_LUX,
@@ -135,18 +146,21 @@ public class Const {
             PREF_PREVIEW_MODE,
             PREF_CANVAS_STROKES,
             PREF_KEEP_DELETED_COPIES,
+            PREF_SYNC_MIRROR_DELETION,
             PREF_MAX_DELETED_COPIES_AGE,
             PREF_MAX_SYNC_LOG_FILE_SIZE,
             PREF_MAX_SYNC_LOG_FILE_AGE,
-            PREF_EVAL_BUILT_IN_VARIALBES,
+            PREF_EVAL_BUILT_IN_VARIABLES,
             PREF_LOW_SPACE_MODE,
             PREF_PARSE_PYTHON,
             PREF_PARSE_VUE,
             PREF_PARSE_ALPINE,
             PREF_PARSE_MERMAID,
+            PREF_PARSE_TYPOGRAMS,
             PREF_PROCESS_TEXT_MODE,
             PREF_WORKING_SET_SIZE,
-            PREF_LAB_MODE
+            PREF_LAB_MODE,
+            PREF_LAUNCHER_TAGS
     };
 
     // Boolean preferences
@@ -166,12 +180,14 @@ public class Const {
             PREF_APPEND_CUSTOM_STYLE,
             PREF_MARKDOWN_LOCAL_CACHE,
             PREF_KEEP_DELETED_COPIES,
-            PREF_EVAL_BUILT_IN_VARIALBES,
+            PREF_SYNC_MIRROR_DELETION,
+            PREF_EVAL_BUILT_IN_VARIABLES,
             PREF_LOW_SPACE_MODE,
             PREF_PARSE_PYTHON,
             PREF_PARSE_VUE,
             PREF_PARSE_ALPINE,
             PREF_PARSE_MERMAID,
+            PREF_PARSE_TYPOGRAMS,
             PREF_LAB_MODE
     };
 
@@ -179,6 +195,7 @@ public class Const {
     protected final static String AUTO_MIRROR_LOG = "com.appmindlab.nano.auto_mirror_log";
     protected final static String MIRROR_TIMESTAMP = "com.appmindlab.nano.mirror_timestamp";
     protected final static String SYNC_LOG = "com.appmindlab.nano.sync_log";
+    protected final static String BACKGROUND_LOG = "com.appmindlab.nano.background_log";
     protected static final String TILE_SERVICE_STATE = "com.appmindlab.nano.tile_service_state";
 
     // Backup related
@@ -192,7 +209,7 @@ public class Const {
     protected final static String DEFAULT_FONT_SIZE_LIST = "8;10;12;14;16;18;24;32;48";
     protected final static String DEFAULT_MARGIN = "16";
     protected final static String DEFAULT_MARGIN_LIST = "8;16;24";
-    protected final static String DEFAULT_CANVAS_STROKES = "\u25CF;:;\\;/;_;-;`;,;";
+    protected final static String DEFAULT_CANVAS_STROKES = "*;|;-;_;\\;/;:;~;>;^;o;#;v;<;+;.;";
     protected final static String DEFAULT_EXCLUDED_BUTTONS = ";";
 
     // Links
@@ -231,6 +248,7 @@ public class Const {
     protected final static String STATE_MARKDOWN_MODE = "mMarkdownMode";
     protected final static String STATE_IMMERSIVE_MODE = "mImmersiveMode";
     protected final static String STATE_CRITERIA = "mCriteria";
+    protected final static String STATE_CRITERIA_IN_PROGRESS = "mCriteriaInProgress";
     protected final static String STATE_DATE_FILTER = "mDateFilter";
     protected final static String STATE_SELECTION_STATE = "selectionState";
     protected final static String STATE_NAVIGATION_POSITION = "navigationPosition";
@@ -249,6 +267,7 @@ public class Const {
     protected final static String STATE_MIRROR_SAFE = "mMirrorSafe";
     protected final static String STATE_CANVAS_STROKE = "mCanvasStroke";
     protected final static String STATE_AUTO_THEME_APPLIED = "mAutoThemeApplied";
+    protected final static String STATE_PENDING_STATUS = "mPendingStatus";
 
     // UI
     protected final static int PREVIEW_LEN = 80;
@@ -258,7 +277,7 @@ public class Const {
     protected final static int IN_NOTE_PREVIEW_FONT_SIZE = 14;
     protected final static int WORKING_SET_PREVIEW_LEN = 80;
     protected final static int WORKING_SET_PREVIEW_FONT_SIZE = 14;
-    protected final static int WIDGET_LEN = 140;
+    protected final static int WIDGET_LEN = 120;
     protected final static int FASTSCROLL_TAB_LEN = 4;
     protected final static String PREVIEW_AT_START = "start";
     protected final static String PREVIEW_AT_END = "end";
@@ -279,8 +298,10 @@ public class Const {
     protected final static String NIGHT_THEME = "night";
     protected final static String DARK_THEME = "dark";
     protected final static String SYSTEM_THEME = "system";
-    protected final static int LIGHT_LEVEL_THRESHOLD_STARLIGHT = 10;
-    protected final static int LIGHT_LEVEL_THRESHOLD_LIVING_ROOM = 50;
+    protected final static int LIGHT_LEVEL_THRESHOLD_STARLIGHT = 5;
+    protected final static int LIGHT_LEVEL_THRESHOLD_CANDLE = 10;
+    protected final static int LIGHT_LEVEL_THRESHOLD_LIVING_ROOM = 25;
+    protected final static int LIGHT_LEVEL_THRESHOLD_COFFEE_SHOP = 50;
     protected final static int LIGHT_LEVEL_THRESHOLD_OFFICE = 80;
     protected final static int LIGHT_LEVEL_THRESHOLD_NATURAL_LIGHT = 100;
     protected final static int LIGHT_LEVEL_THRESHOLD_DIRECT_SUNLIGHT = 1000;
@@ -301,6 +322,8 @@ public class Const {
     protected static final String TOOLBOX_MODE_STATEFUL = "stateful";
     protected static final String TOOLBOX_MODE_STATELESS = "stateless";
     protected static final String TOOLBOX_MODE_PIN_SAVE = "pin_save";
+    protected static final int DIALOG_PREVIEW_LEN = 160;
+    protected static final String DIALOG_PREVIEW_MORE_SYM = " ...";
 
     // Buttons
     protected final static String BUTTON_MARKDOWN = "markdown";
@@ -316,6 +339,7 @@ public class Const {
     protected final static String BUTTON_BARCODE = "barcode";
     protected final static String BUTTON_IMAGE = "image";
     protected final static String BUTTON_OCR = "ocr";
+    protected final static String BUTTON_ATTACH = "attach";
     protected final static String BUTTON_DEFINE = "define";
     protected final static String BUTTON_CALCULATE = "calculate";
     protected final static String BUTTON_WEB_SEARCH = "search";
@@ -339,6 +363,8 @@ public class Const {
     protected final static String VUE_JS = "<script src='https://unpkg.com/vue@3'></script>";
     protected final static String ALPINE_JS = "<script src='https://cdn.jsdelivr.net/gh/alpinejs/alpine@v2.x.x/dist/alpine.min.js' defer></script>";
     protected final static String MERMAID_JS = "<script src='https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js'></script><script>mermaid.initialize({ startOnLoad: true });</script>";
+
+    protected final static String TYPOGRAMS_JS = "<script src='https://google.github.io/typograms/typograms.js'></script>";
     protected final static String APP_JS = "<script type='text/javascript' src='file://./app.js'></script>";
     protected final static String NANO_JS = "<script type='text/javascript' src='file:///android_asset/html/nano.js'></script>";
     protected final static String CUSTOM_SCRIPT = "~neutrinote_script";
@@ -370,6 +396,8 @@ public class Const {
     protected final static String DATE_PICKER_CALENDAR_VIEW_FRAGMENT_TAG = "date_picker_calendar_view_fragment";
     protected final static String DATE_PICKER_MODIFIED_FILTER_FRAGMENT_TAG = "date_picker_modified_filter_fragment";
     protected final static String DATE_PICKER_ACCESSED_FILTER_FRAGMENT_TAG = "date_picker_accessed_filter_fragment";
+    protected final static String SELECTED_CANVAS_STROKE_TAG = "selected_canvas_stroke";
+    protected final static String SELECTED_IN_NOTE_NAVIGATION_TAG = "selected_in_note_navigation";
 
     // Symbols
     protected final static String ALL_SYM = "all";
@@ -393,6 +421,7 @@ public class Const {
     protected final static String DELIM_SYM = "\u0020\u2014\u0020";
     protected final static String ELLIPSIS_SYM = "\u0020\u2026\u0020";
     protected final static String REVERT_SYM = "\u0020\u21e0\u0020";
+
     protected final static String READ_SYM = "\u0020\u2014\u0020";
     protected final static String UNREAD_SYM = "\u0020\u22ef\u0020";
     protected final static String LEFT_QUOTE_SYM = "\u201c";
@@ -401,6 +430,7 @@ public class Const {
     protected final static String DRAWING_SEPARATOR_SYM = "---\n";
     protected final static String HORIZONTAL_LINE = "\n\n=^..^=\n\n";
     protected final static String BEAR_SYM = "ʕ´•㉨•`ʔ";
+    protected final static String UNDEF_SYM = "¯\\_(ツ)_/¯";
     protected final static String AT_SYM = "\u0040\u0020";
     protected final static String BULLET_SYM = "\u0020\u2022\u0020";
     protected final static String SHELL_SYM = "neutriNote$";
@@ -408,6 +438,8 @@ public class Const {
     protected final static String WEBSERVICE_JSON_SYM = "neutriNote_json?";
     protected final static String REPLACE_SYM = "neutriNote#replace";
     protected final static String SPLIT_SYM = "neutriNote#split";
+
+    protected final static String JOIN_SYM = "neutriNote#join";
     protected final static String REMOVE_SYM = "neutriNote#remove";
     protected final static String LINEBREAK_SYM = "neutriNote#linebreak";
     protected final static String MORPH_SYM = "neutriNote#morph";
@@ -420,13 +452,21 @@ public class Const {
     protected final static String SNAKE2CAMEL_SYM = "neutriNote#snake2camel";
     protected final static String CAMEL2SNAKE_SYM = "neutriNote#camel2snake";
     protected final static String STRIP_HTML_SYM = "neutriNote#stripHTML";
+    protected final static String TAG_EXPAND_SYM = "neutriNote#tagExpand";
     protected final static String LAUNCH_SYM = "neutriNote#launch";
     protected final static String FUNNEL_SYM = "neutriNote#funnel";
     protected final static String NEEDLE_SYM = "neutriNote#needle";
     protected final static String OVERRIDE_SYM = "neutriNote#override";
     protected final static String SYNC_SYM = "neutriNote#sync";
     protected final static String CREATE_NOTE_LINK_SYM = "neutriNote#createlink";
+
     protected final static String PARAMETER_SYM = "???";
+    protected final static String CLI_EVAL_JS_INTERACTIVE_SYM = "neutriNote#interactivejs";
+    protected final static String CLI_EVAL_JS_SNIPPET_SYM = "neutriNote#snippetjs";
+    protected final static String CLI_EVAL_JS_INLINE_SYM = "neutriNote#inlinejs";
+    protected final static String CLI_EVAL_JS_FILE_SYM = "neutriNote#filejs";
+    protected final static String CLI_EVAL_JS_TEMPLATE = "function nanofunc() { let val = " + PARAMETER_SYM + "; return val.toString(); }; nanofunc()";
+
     protected final static String COMMENT_SYM = "#";
     protected final static String EMPTY_SYM = " ";
     protected final static String SIZE_UP_SYM = "+ ";
@@ -436,10 +476,26 @@ public class Const {
     protected final static String NULL_SYM = "";
     protected final static String CODE_FENCE_SYM = "```";
     protected final static String REVISION_DELIM = ", ";
+    protected final static String TAG_DELIM = ">";
+    protected final static String TAG_CONTENT_OPEN_SYM = "{";
+    protected final static String TAG_CONTENT_CLOSE_SYM = "}";
+    protected final static String TAG_MULTI_SYM = "*";
+    protected final static String TAG_PLACEHOLDER_SYM = "???";
+    protected final static String TAG_CLASS_PLACEHOLDER_SYM = "---";
+    protected final static String TAG_CLASS_SYM = ".";
+    protected final static String TAG_ID_SYM = "#";
+    protected final static String TAG_NUM_SYM = "$";
+    protected final static String TAG_PEER_SYM = "+";
+    protected final static String TAG_UP_SYM = "^";
+    protected final static String[] TAG_PEER_UP_DELIM = {"\\" + TAG_PEER_SYM, "\\" + TAG_UP_SYM};
+    protected final static String TAG_ATTR_OPEN_SYM = "[";
+    protected final static String TAG_ATTR_CLOSE_SYM = "]";
     protected final static String NON_NUMBER_SYM = "NaN";
     protected final static String HTTP_SYM = "http://";
     protected final static String HTTPS_SYM = "https://";
     protected final static String FILE_SCHEMA_PREFIX_SHORTCUT_SYM = "file://.";
+
+    protected final static String LAUNCHER_TAG_DELIM= ";";
 
     // Built-in variables
     protected final static String TITLE_VAR = "@title";
@@ -447,6 +503,7 @@ public class Const {
     protected final static String MODIFIED_VAR = "@modified";
     protected final static String ACCESSED_VAR = "@accessed";
     protected final static String CLIPBOARD_VAR = "@clipboard";
+    protected final static String LOCATION_VAR = "@location";
     protected final static String YESTERDAY_VAR = "@yesterday";
     protected final static String TODAY_VAR = "@today";
     protected final static String TOMORROW_VAR = "@tomorrow";
@@ -467,6 +524,7 @@ public class Const {
     protected final static String NEWLINE = "\n";
     protected final static char NEWLINE_CHAR = '\n';
     protected final static String NEWLINE_ENTITY = "<nano:br>";
+    protected final static String SPACE_ENTITY = "<nano:sp>";
     protected final static String BLANK_LINE = "\n\n";
     protected final static String ANCHOR_MARKDOWN = "\u2758";
     protected final static String ANCHOR_MARKDOWN_HTML = "<span style='opacity:0'>" + ANCHOR_MARKDOWN + "</span>";
@@ -479,17 +537,23 @@ public class Const {
     protected final static int BACKOFF = 30 * ONE_SECOND;
     protected final static int RECENCY = 3;    // Recency in days
     protected final static int SYNC_NOISE_INTERVAL = 2 * 60 * ONE_SECOND;    // Interval with false sync signals
-    protected final static int AUTO_SAVE_INTERVAL = 30;
-    protected final static int AUTO_SAVE_BACKOFF = AUTO_SAVE_INTERVAL * 2;
+    protected final static int AUTO_SAVE_INTERVAL = 60;
+    protected final static int AUTO_SAVE_BACKOFF = 2;    // Backoff factor
     protected final static int AUTO_BACKUP_FREQ = 24;    // Daily
-    protected final static int AUTO_MIRROR_FREQ = 1;     // Every hour
+    protected final static int AUTO_MIRROR_FREQ = 8;     // Every 8 hours
     protected final static int AUTO_RELAUNCH_DELAY = 2 * ONE_SECOND;
+    protected final static int BACKUP_DELAY = 12;        // In hour
+    protected final static int MIRROR_SHORT_DELAY = 30;       // In minutes
+    protected final static int MIRROR_MEDIUM_DELAY = 60;      // In minutes
+    protected final static int MIRROR_LONG_DELAY = 120;       // In minutes
     protected final static int SYNC_TILE_REFRESH_PERIOD = 3 * ONE_SECOND + QUARTER_SECOND;
     protected final static int SYNC_TILE_REFRESH_DELAY = 1 * QUARTER_SECOND;
     protected final static int MIN_RELAUNCH_INTERVAL = 1;    // Minimum buffer between launch (in minute)
     protected final static int SCROLL_DELAY = ONE_SECOND;
+    protected final static int SHORT_SCROLL_DELAY = 10 * MILISECOND;
     protected final static int REFRESH_DELAY = 300 * MILISECOND;
     protected final static int IMMERSIVE_MODE_DELAY = 3000 * MILISECOND;
+    protected final static int CLI_EVAL_JS_TIMEOUT = 5 * ONE_SECOND;
     protected final static String DATE_STATUS_FORMAT = "EEE, MMM d, yyyy";
     protected final static String DATE_FORMAT = "EEE, MMM d, yyyy";
     protected final static String DATE_TIME_FORMAT = "EEEE, MMM dd, yyyy h:mm a";
@@ -517,17 +581,21 @@ public class Const {
     protected final static String BACKUP_WORK_NAME = "NANO_BACKUP_WORK";
     protected final static String BACKUP_INSTANT_WORK_NAME = "NANO_INSTANT_BACKUP_WORK";
     protected final static String BACKUP_INSTANT_WORK_TAG = "NANO_INSTANT_BACKUP_TAG";
-    protected final static String BACKUP_ONETIME_WORK_NAME = "NANO_ONETIME_BACKUP_WORK";
-    protected final static String BACKUP_ONETIME_WORK_TAG = "NANO_ONETIME_BACKUP_TAG";
+    protected final static String BACKUP_DELAYED_WORK_NAME = "NANO_DELAYED_BACKUP_WORK";
+    protected final static String BACKUP_DELAYED_WORK_TAG = "NANO_DELAYED_BACKUP_TAG";
     protected final static String MIRROR_WORK_NAME = "NANO_MIRROR_WORK";
     protected final static String MIRROR_WORK_TAG = "NANO_MIRROR_TAG";
     protected final static String MIRROR_ONETIME_WORK_NAME = "NANO_ONETIME_MIRROR_WORK";
     protected final static String MIRROR_ONETIME_WORK_TAG = "NANO_ONETIME_MIRROR_TAG";
     protected final static String MIRROR_INSTANT_WORK_NAME = "NANO_INSTANT_MIRROR_WORK";
     protected final static String MIRROR_INSTANT_WORK_TAG = "NANO_INSTANT_MIRROR_TAG";
+    protected final static String MIRROR_PUSH_TAG = "NANO_MIRROR_PUSH_TAG";
     protected final static int ONE_KB = 1024;
-    protected final static int BUFFER_SIZE = 100 * ONE_KB;               // 100 KB
+    protected final static int BUFFER_SIZE = 128 * ONE_KB;               // 128 KB (Align with default page size 16 KB)
     protected final static int MAX_FILE_SIZE = 1572864;                  // 1.5 MB
+    protected final static int MEDIUM_FILE_SIZE = 614400;                // 600 KB
+    protected final static int EARLY_WARN_FILE_SIZE = 819200;            // 800 KB
+    protected final static int MARGINAL_FILE_SIZE = 512000;              // 500 KB
     protected final static int WARN_FILE_SIZE = 921600;                  // 900 KB
     protected final static int CRITICAL_FILE_SIZE = 1258291;             // 1.2 MB
     protected final static int SEVERE_FILE_SIZE = 1468006;               // 1.4 MB
@@ -540,7 +608,7 @@ public class Const {
     protected final static int MAX_SEARCH_HISTORY_SIZE = 5 * 1024;       // 5 KB
 
     protected final static String TRASH_PATH = "trash_bin";
-    protected final static String CONFLICT_LABEL = "-conflict-";
+    protected final static String CONFLICT_PATTERN = "(.*)conflict(.*)";
 
     protected final static String IMPORT_ERROR_PATH = "import_errors";
 
@@ -560,9 +628,13 @@ public class Const {
     protected final static String NEW_NOTE_TITLE_COUNT_SYM = "(%)";
     protected final static String NEW_NOTE_FILE_TYPE = ".txt";
 
+    protected final static String INTRO_NOTE_TITLE = "Getting Started";
+    protected final static String INTRO_NOTE_FILE = INTRO_NOTE_TITLE + ".txt";
+    protected final static String INTRO_NOTE_CONTENT = "Welcome. Stop by the Help documentation at the side to explore around.";
     protected final static String NOOP_FILE = "~neutrinote_noop.txt";
     protected final static String SYNC_LOG_FILE = "~neutrinote_sync.log";
     protected final static String SYNC_HISTORY_FILE = "~neutrinote_sync_history.txt";
+    protected final static String SESSION_LOG_FILE = "~neutrinote_session.log";
 
     protected final static String SCRAPBOOK_TITLE = "neutriNote Scrapbook";
 
@@ -597,9 +669,14 @@ public class Const {
     protected final static String ORGQUERY = "org:";
     protected final static String JOINQUERY = "join:";
     protected final static String INQUERY = "in:";
+
+    protected final static String SCOPEQUERY = "scope:";
     protected final static String SHOW_PATTERN = "/%";
     protected final static String HIDE_PATTERN = "~%";
     protected final static String HIDE_PATTERN_PREFIX = "~";
+
+    protected final static String APP_DATA_CONFLICT_PATTERN = "~neutrinote_*conflict*";
+    protected final static String FILE_DUPLICATES_PATTERN = "*)";
     protected final static String WEB_DEFINE_PATTERN_PREFIX = "define ";
     protected final static String EXCLUDE_LARGE_FILES = " LENGTH(" + DBHelper.COLUMN_CONTENT + ") < " + MAX_FILE_SIZE;    // Exclude large files
     protected final static String SEARCH_HISTORY_FILE = "~neutrinote_search_history";
@@ -611,6 +688,7 @@ public class Const {
 
     // Undo/redo
     protected final static int MAX_SNAPSHOTS = 25;
+    protected final static int SNAPSHOT_DELTA_THRESHOLD = 7;
 
     // Import/export
     protected final static String DELIMITER = "\n";
@@ -622,12 +700,24 @@ public class Const {
     // Font
     protected final static String CUSTOM_FONTS_FILE = "~neutrinote_fonts";
     protected final static String CUSTOM_FONTS_PATH = "fonts";
+    protected final static String SYSTEM_FONT_NAME = "System-Default";
+    protected final static String SYSTEM_FONT_FILE = "-";
+    protected final static String SYSTEM_FONT_PATH = "-";
+    protected final static float SCALE_FACTOR_MIN = 0.1f;
+    protected final static float SCALE_FACTOR_MAX = 5.0f;
+    protected final static float SCALE_FACTOR_DECREMENT = 0.8f;
+    protected final static float SCALE_FACTOR_INCREMENT = 1.2f;
 
     // Shortcuts
     protected final static String SHORTCUTS_FILE = "~neutrinote_shortcuts";
     protected final static String SHORTCUTS_DELIMITER = "|";
     protected final static String SHORTCUTS_PARAMS_DELIMITER = " ,";
     protected final static String SHORTCUTS_PATTERN_DELIMITER = " ";
+
+    // Dynamic shortcuts
+    protected final static String DYNAMIC_SHORTCUT_ID = "neutrinote_dynamic_shortcut";
+    protected final static String DYNAMIC_SHORTCUT_CATEGORY = "com.appmindlab.nano.DYNAMIC_SHORTCUT_CATEGORY";
+    protected final static int DYNAMIC_SHORTCUT_LABEL_LEN = 20;
 
     // Colordict related
     protected final static int COLORDICT_POPUP_DIM_X = 600;
@@ -666,6 +756,11 @@ public class Const {
     protected final static String PREFIX_FILE = "file:///";
     protected final static String PREFIX_ASSET = "file:///android_asset/";
 
+    // Content resolver
+    protected final static String CONTENT_RESOLVER_COL_ID = "id";
+    protected final static String CONTENT_RESOLVER_COL_NAME = "name";
+    protected final static String CONTENT_RESOLVER_COL_LAST_MODIFIED = "last_modified";
+
     // File type
     protected final static String MULTI_TYPE = "~neutrinote_multitype.txt";
     protected final static String MULTI_TYPE_TITLE = "~neutrinote_multitype";
@@ -680,7 +775,8 @@ public class Const {
     protected final static int REQUEST_CODE_GET_IMAGE = 10;
     protected final static int REQUEST_CODE_INSERT_GALLERY_IMAGE = 11;
     protected final static int REQUEST_CODE_INSERT_CAMERA_IMAGE = 12;
-    protected final static int REQUEST_CODE_SCRAPBOOK_PASTE = 13;
+    protected final static int REQUEST_CODE_ATTACH_FILE = 13;
+    protected final static int REQUEST_CODE_SCRAPBOOK_PASTE = 14;
 
     // Voice memo
     protected final static String VOICE_MEMO_TITLE = "neutriNote memo";
@@ -718,7 +814,9 @@ public class Const {
     protected final static String TMP_IMAGE = "neutrinote_tmp.jpg";    // Temporary image
 
     // OCR
+    protected final static String GOOGLE_LENS_PACKAGE_NAME = "com.google.ar.lens";
     protected final static String OCR_PACKAGE_NAME = "io.github.subhamtyagi.ocr";
+
 
     // Process text modes
     protected final static int PROCESS_TEXT_DISABLED = 0;
@@ -739,8 +837,8 @@ public class Const {
     protected final static String SCRAPBOOK_CHANNEL_ID = "scrapbook";
     protected final static String SCRAPBOOK_CHANNEL_NAME = "Scrapbook";
     protected final static String SCRAPBOOK_CHANNEL_DESC = "Scrapbook Notification";
-    protected final static int SCRAPBOOK_CHANNEL_LEVEL = NotificationManager.IMPORTANCE_LOW;
-    protected final static int SCRAPBOOK_NOTIFICATION_ID = 0;
+    protected final static int SCRAPBOOK_CHANNEL_LEVEL = NotificationManager.IMPORTANCE_DEFAULT;
+    protected final static int SCRAPBOOK_NOTIFICATION_ID = 1;
     protected final static String SCRAPBOOK_NOTIFICATION_KEY = "scrapbook_key";
 
     // Error

@@ -16,8 +16,10 @@
     <!-- Reference: https://en.m.wikipedia.org/wiki/Color_temperature#Categorizing_different_lighting -->
     <color name="white_daylight">#FFFFFF</color>
     <color name="white_office">#CCFFE5CE</color>
-    <color name="white_living_room">#E6FFD3A7</color>
-    <color name="white_starlight">#E6FFB569</color>
+    <color name="white_coffee_shop">#E6FFD3A7</color>
+    <color name="white_living_room">#E6FFB569</color>
+    <color name="white_candle">#FFAB00</color>
+    <color name="white_starlight">#FB8C00</color>
 
     <color name="list_item_title_day">#000000</color>
     <color name="list_item_content_day">#546E7A</color>
@@ -34,10 +36,12 @@
     <color name="list_item_size_day">#1976D2</color>
     <color name="list_item_size_night">#2196F3</color>
     <color name="list_item_size_dark">#2196F3</color>
+    <color name="list_item_size_marginal">#B388FF</color>
+    <color name="list_item_size_medium">#8c7fac</color>
+    <color name="list_item_size_early_warn">#AFB42B</color>
     <color name="list_item_size_warn">#FDD835</color>
     <color name="list_item_size_critical">#FF9800</color>
     <color name="list_item_size_severe">#F44336</color>
-    <color name="list_item_size_">#FF9800</color>
     <color name="list_item_background_day">#FFFFFF</color>
     <color name="list_item_background_night">#000000</color>
     <color name="list_item_background_dark">#303030</color>
@@ -160,15 +164,18 @@
     <color name="color_accent_lux">@color/colorPrimaryLux</color>
     <color name="color_accent_night">@color/colorPrimaryOled</color>
 
-    <color name="theme_control_activated">#EA80FC</color>
+    <color name="theme_control_activated">#00897B</color>
     <color name="theme_control_highlight">#FF8F00</color>
     <color name="theme_control_highlight_settings">#00FFF9C4</color>
     <color name="theme_control_normal">#FFFFFF</color>
 
+    <color name="settings_background_day">#D4D8EF</color>
+    <color name="settings_background_night">#000000</color>
+
     <color name="snackbar_foreground">#EC407A</color>
     <color name="snackbar_background">#212121</color>
 
-    <color name="high_contrast_snackbar_foreground">#76ff03</color>
+    <color name="high_contrast_snackbar_foreground">#5E35B1</color>
     <color name="high_contrast_snackbar_background">#212121</color>
 
     <color name="bottom_sheet_foreground">#212121</color>
@@ -177,7 +184,7 @@
     <color name="shortcut_color">#EC407A</color>
 
     <color name="linkify_color">#0091EA</color>
-    <color name="snackbar_linkify_color">#FFFFFF</color>
+    <color name="snackbar_linkify_color">#3949AB</color>
 
     <color name="fab_foreground">@android:color/white</color>
     <color name="fab_background">@color/colorPrimary</color>
@@ -188,7 +195,8 @@
 
     <color name="text_input_hint">#EA80FC</color>
 
-    <color name="text_color_primary_day">#42A5F5</color>
+
+    <color name="text_color_primary_day">#1D282E</color>
     <color name="text_color_primary_lux">#FFFFFF</color>
     <color name="text_color_primary_oled">#FFFFFF</color>
 </resources>

@@ -3,8 +3,6 @@ package com.appmindlab.nano;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.app.SearchManager;
 import android.app.backup.BackupManager;
 import android.content.ComponentName;
@@ -29,7 +27,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.PowerManager;
 import android.preference.PreferenceManager;
+import android.provider.DocumentsContract;
 import android.provider.SearchRecentSuggestions;
 import android.text.InputType;
 import android.text.SpannableString;
@@ -60,6 +60,7 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.Keep;
 import androidx.appcompat.app.ActionBarDrawerToggle;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.PopupMenu;
@@ -68,9 +69,10 @@ import androidx.appcompat.widget.SwitchCompat;
 import androidx.appcompat.widget.Toolbar;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.core.app.ActivityCompat;
-import androidx.core.app.NotificationCompat;
-import androidx.core.app.RemoteInput;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.pm.ShortcutInfoCompat;
+import androidx.core.content.pm.ShortcutManagerCompat;
+import androidx.core.graphics.drawable.IconCompat;
 import androidx.core.view.GestureDetectorCompat;
 import androidx.core.view.GravityCompat;
 import androidx.documentfile.provider.DocumentFile;
@@ -84,6 +86,7 @@ import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.ExistingWorkPolicy;
 import androidx.work.OneTimeWorkRequest;
 import androidx.work.PeriodicWorkRequest;
+import androidx.work.WorkInfo;
 import androidx.work.WorkManager;
 
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
@@ -105,7 +108,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
+import java.util.UUID;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
@@ -113,6 +119,7 @@ import static com.appmindlab.nano.R.id.fab;
 import static com.appmindlab.nano.Utils.evalGlobalVariables;
 import static com.appmindlab.nano.Utils.getSystemDateFormat;
 
+@Keep
 public class MainActivity extends AppCompatActivity implements View.OnClickListener, PopupMenu.OnMenuItemClickListener, NavigationView.OnNavigationItemSelectedListener {
 
     // Main application
@@ -150,7 +157,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     private String mCustomFilters;
     private String mOrderBy = Const.SORT_BY_TITLE, mOrderDirection = Const.SORT_ASC;
     private boolean mStarAtTop = false;
-    private String mCriteria = null, mCriteriaIO = null;
+    private String mCriteria = null, mCriteriaIO = null, mCriteriaInProgress = null;
     private long mDateFilter = -1L;
 
     // Status bar
@@ -159,6 +166,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     private List<String> mStatusQ = new ArrayList<String>();
     private GestureDetectorCompat mGestureDetector;
     private boolean mRefreshListSafe = true;
+    private static boolean mPendingStatus = false;
 
     // Settings related
     private SharedPreferences mSharedPreferences;
@@ -217,6 +225,9 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     // Show hidden
     private boolean mShowHidden = false;
 
+    // Power management
+    private PowerManager mPowerManager = null;
+
     // Hacks
     private boolean mKeepDeletedCopies = false;
     private int mMaxSyncLogFileSize = Const.MAX_SYNC_LOG_FILE_SIZE * Const.ONE_KB;
@@ -228,6 +239,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     private String mPreviewMode = Const.PREVIEW_AT_END;
     private String mCustomDateFormat = "";
     private int mProcessTextMode = Const.PROCESS_TEXT_DISABLED;
+    private String mLauncherTags = "";
 
     // Animation
     private Animation mFadeIn, mFadeOut, mSlideUp, mSlideDown, mPushDownIn, mPushLeftIn, mPushLeftOut, mPushRightIn, mZoomIn, mBounce, mGrowFromMiddle;
@@ -241,6 +253,21 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     // Get theme
     protected String getAppTheme() {
         return mTheme;
+    }
+
+    // Get pending status
+    protected static boolean getPendingStatus() { return mPendingStatus; };
+
+    // Set pending status
+    protected static void setPendingStatus(boolean state) { mPendingStatus = state; };
+
+    // Sync local repo
+    protected boolean syncLocalRepo() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+            return true;
+        }
+
+        return false;
     }
 
     // Check mirror existence
@@ -356,7 +383,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         ////////////////
         // Setup mirror
         ////////////////
-        setupMirror();
+        setupMirror(ExistingPeriodicWorkPolicy.KEEP);
 
         ///////////////////////
         // Setup light sensor
@@ -410,9 +437,26 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
         Log.d(Const.TAG, "nano - onRestart");
 
-        // Mirror if applicable
-        if ((!isSearchActive()) || (mCriteria.equals(getDefaultCustomFilter())))    // Conditions added to conserve battery
-            doSAFMirrorSync(Const.MIRROR_INSTANT_WORK_TAG);
+        /////////////////////////////////////////////////////////////////////////////////
+        // 2-way mirror if not in power saving mode and when returned to home note list
+        // Note: could be power intensive thus additional conditions are imposed
+        ////////////////////////////////////////////////////////////////////////////////
+        /*
+        if (hasMirror()) {
+            // Update pending status
+            togglePendingStatus();
+
+            if (!isPowerSaveMode()) {  // Only when power saver mode is off
+                if ((!isSearchActive()) || (mCriteria.equals(getDefaultCustomFilter()))) {   // Conditions added to conserve battery
+                    doSAFDelayedMirrorSync(Const.MIRROR_INSTANT_WORK_TAG, ExistingWorkPolicy.KEEP, Const.MIRROR_SHORT_DELAY);
+
+                    // Update pending refresh flag
+                    setPendingStatus(false);
+                    togglePendingStatus();
+                }
+            }
+        }
+        */
     }
 
     @Override
@@ -430,6 +474,9 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         // Reapply theme
         applyTheme();
 
+        // Show background log
+        showBackgroundLog();
+
         // Sync automatically
         doSync();
 
@@ -441,6 +488,16 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
         // Hide I/O progress bar
         hideIOProgressBar();
+
+        // Restart light sensor
+        if (mLux) {
+            if (mLightSensor != null) {
+                mSensorManager.registerListener(
+                        mLightSensorEventListener,
+                        mLightSensor,
+                        SensorManager.SENSOR_DELAY_NORMAL);
+            }
+        }
     }
 
     @Override
@@ -454,6 +511,13 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         // Update widget
         Intent intent = new Intent(Const.ACTION_UPDATE_WIDGET);
         getApplicationContext().sendBroadcast(intent);
+
+        // Stop light sensor
+        if (mLux) {
+            if (mSensorManager != null && mLightSensor != null) {
+                mSensorManager.unregisterListener(mLightSensorEventListener, mLightSensor);
+            }
+        }
     }
 
     @Override
@@ -461,13 +525,20 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         super.onStop();
         Log.d(Const.TAG, "nano - onStop");
 
-        // Mirror if applicable
         if (hasMirror()) {
-            // Any change since last mirroring?
-            List<Long> results = mDatasource.getAllActiveRecordsIDsByLastModified(Const.SORT_BY_TITLE, Const.SORT_ASC, mLastMirrored, ">");
-            if (results.size() > 0)
-                doSAFMirrorSync(Const.MIRROR_INSTANT_WORK_TAG);
+            if (isPowerSaveMode())    // Batch process when in power saving mode to reduce battery consumption
+                doSAFDelayedMirrorSync(Const.MIRROR_INSTANT_WORK_TAG, ExistingWorkPolicy.REPLACE, Const.MIRROR_MEDIUM_DELAY);
+            else
+                doSAFDelayedMirrorSync(Const.MIRROR_INSTANT_WORK_TAG, ExistingWorkPolicy.KEEP, Const.MIRROR_SHORT_DELAY);
+
+            // Update pending refresh flag
+            setPendingStatus(false);
+            togglePendingStatus();
         }
+
+        // Register the need for a subsequent backup
+        if (mBackupUri != null)
+            doSAFDelayedBackupRequest(Const.BACKUP_DELAYED_WORK_TAG);
     }
 
     @Override
@@ -502,6 +573,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         savedInstanceState.putString(Const.STATE_ORDER_BY, mOrderBy);
         savedInstanceState.putString(Const.STATE_ORDER_DIRECTION, mOrderDirection);
         savedInstanceState.putString(Const.STATE_CRITERIA, mCriteria);
+        savedInstanceState.putString(Const.STATE_CRITERIA_IN_PROGRESS, mCriteriaInProgress);
         savedInstanceState.putLong(Const.STATE_DATE_FILTER, mDateFilter);
         savedInstanceState.putBundle(Const.STATE_SELECTION_STATE, mAdapter.getSelectionStates());
         savedInstanceState.putInt(Const.STATE_NAVIGATION_POSITION, mCurrentSelectedPosition);
@@ -511,8 +583,8 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         savedInstanceState.putString(Const.STATE_SUB_DIR_PATH, mSubDirPath);
 
         savedInstanceState.putBoolean(Const.STATE_AUTO_THEME_APPLIED, mAutoThemeApplied);
-
         savedInstanceState.putBoolean(Const.STATE_MIRROR_SAFE, mMirrorSafe);
+        savedInstanceState.putBoolean(Const.STATE_PENDING_STATUS, mPendingStatus);
     }
 
     @Override
@@ -522,6 +594,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         mOrderBy = savedInstanceState.getString(Const.STATE_ORDER_BY);
         mOrderDirection = savedInstanceState.getString(Const.STATE_ORDER_DIRECTION);
         setCriteria(savedInstanceState.getString(Const.STATE_CRITERIA));
+        mCriteriaInProgress = savedInstanceState.getString(Const.STATE_CRITERIA_IN_PROGRESS);
         mDateFilter = savedInstanceState.getLong(Const.STATE_DATE_FILTER);
         mAdapter.setSelectionStates(savedInstanceState.getBundle(Const.STATE_SELECTION_STATE));
         mCurrentSelectedPosition = savedInstanceState.getInt(Const.STATE_NAVIGATION_POSITION);
@@ -531,8 +604,8 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         mSubDirPath = savedInstanceState.getString(Const.STATE_SUB_DIR_PATH);
 
         mAutoThemeApplied = savedInstanceState.getBoolean(Const.STATE_AUTO_THEME_APPLIED);
-
         mMirrorSafe = savedInstanceState.getBoolean(Const.STATE_MIRROR_SAFE);
+        mPendingStatus = savedInstanceState.getBoolean(Const.STATE_PENDING_STATUS);
     }
 
     @Override
@@ -567,6 +640,13 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
                 // Safe to refresh list
                 mRefreshListSafe = true;
+
+                // Reset query
+                mCriteriaInProgress = null;
+
+                // Issue immediately
+                refreshList();
+
                 return false;
             }
 
@@ -574,6 +654,10 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             public boolean onQueryTextChange(String newText) {
                 // Unsafe to refresh list
                 mRefreshListSafe = false;
+
+                // Set query
+                mCriteriaInProgress = newText;
+
                 return false;
             }
         });
@@ -586,6 +670,10 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
                 // Safe to refresh list
                 mRefreshListSafe = true;
+
+                // Reset query
+                mCriteriaInProgress = null;
+
                 return false;
             }
         });
@@ -598,6 +686,10 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
                 // Safe to refresh list
                 mRefreshListSafe = true;
+
+                // Reset query
+                mCriteriaInProgress = null;
+
                 return false;
             }
 
@@ -617,9 +709,18 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 // Safe to refresh list
                 mRefreshListSafe = true;
 
+                // Reset query
+                mCriteriaInProgress = null;
+
+                // Issue immediately
+                refreshList();
+
                 return false;
             }
         });
+
+        // testing
+        Log.d(Const.TAG, "nano -- onCreateOptionsMenu, mCriteriaInProgress: " + mCriteriaInProgress);
 
         // Setup suggestions
         int id = R.id.search_src_text;
@@ -643,6 +744,21 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                     text_view.setDropDownWidth(screen_width);
                 }
             });
+
+            // Preserve across rotation
+            if ((mCriteriaInProgress != null) && (!mCriteriaInProgress.isEmpty())) {
+                // Restore search view
+                item.expandActionView();
+                mSearchView.clearFocus();
+                mSearchView.setIconified(false);
+
+                // Restore autocomplete
+                text_view.post(() -> {
+                    text_view.setText(mCriteriaInProgress);
+                    text_view.setSelection(text_view.getText().length());
+                    text_view.requestFocus();
+                });
+            }
         }
 
         // Setup mirror menu
@@ -812,7 +928,10 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             mSharedPreferencesEditor.commit();
 
             // Setup mirror
-            setupMirror();
+            setupMirror(ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE);
+
+            // Schedule backup
+            scheduleBackup();
         } else if ((resultCode == Activity.RESULT_OK) && (requestCode == Const.REQUEST_CODE_PICK_RESTORE_URI)) {
             // Set restore uri and launch import
             mRestoreUri = intent.getData();
@@ -842,6 +961,38 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         mBackupManager = new BackupManager(this);
     }
 
+    // Verify database
+    protected void verifyDatabase() {
+        try {
+            Thread t = new Thread() {
+                public void run() {
+                    List<Long> results;
+
+                    results = mDatasource.getAllActiveRecordsIDs(DBHelper.COLUMN_MODIFIED, Const.SORT_DESC);
+                    if (results.size() == 0) {
+                        mDatasource.createRecord(Const.INTRO_NOTE_TITLE, Const.INTRO_NOTE_CONTENT, 0, new Date(), false);
+                    }
+                }
+            };
+            t.run();
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    // Check new database
+    private boolean isNewDatabase() {
+        String[] results;
+
+        results = mDatasource.getAllActiveRecordsTitles(DBHelper.COLUMN_MODIFIED, Const.SORT_DESC);
+        if (results.length == 0)
+            return true;
+        else if ((results.length == 1) && (results[0].equals(Const.INTRO_NOTE_TITLE)))
+            return true;
+
+        return false;
+    }
+
     // Setup database
     private void setupDatabase() {
         // Get all entries from the database
@@ -861,6 +1012,9 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         // Set adapter's datasource
         if (mAdapter != null)
             mAdapter.setDatasource(mDatasource);
+
+        // Verify database
+        verifyDatabase();
     }
 
     // Resume database
@@ -1031,8 +1185,17 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                         Utils.exportToSAFFile(getApplicationContext(), mLocalRepoPath + "/", Const.NOOP_FILE, dir);
                 }
 
-                // Mirror if applicable
-                doSAFMirrorSync(Const.MIRROR_INSTANT_WORK_TAG);
+                //////////////////////////////////////////////
+                // 2-way mirror in response to manual refresh
+                // Note: could be power intensive
+                //////////////////////////////////////////////
+                if (hasMirror()) {
+                    doSAFMirrorSync(Const.MIRROR_INSTANT_WORK_TAG, ExistingWorkPolicy.REPLACE);
+
+                    // Update pending refresh flag
+                    setPendingStatus(false);
+                    togglePendingStatus();
+                }
 
                 mSwipeRefreshLayout.setRefreshing(false);
                 refreshList();
@@ -1112,7 +1275,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     }
 
     // Setup mirror
-    protected void setupMirror() {
+    protected void setupMirror(ExistingPeriodicWorkPolicy policy) {
         if (hasMirror()) {
             // Setup uri
             DocumentFile dir = DocumentFile.fromTreeUri(getApplicationContext(), mBackupUri);
@@ -1120,10 +1283,10 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             mMirrorUri = dest_dir.getUri();
 
             // Schedule mirror
-            scheduleMirror();
+            scheduleMirror(policy);
 
             // Do a quick mirroring
-            doSAFMirrorSync(Const.MIRROR_INSTANT_WORK_TAG);
+            doSAFMirrorSync(Const.MIRROR_INSTANT_WORK_TAG, ExistingWorkPolicy.REPLACE);
         }
         else {
             // Cancel mirror
@@ -1173,8 +1336,15 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                             mSharedPreferencesEditor.putString(Const.PREF_THEME, Const.DAY_THEME);
                             mSharedPreferencesEditor.commit();
                         }
-                    } else {
-                        if (mTheme.equals(Const.DAY_THEME)) {
+                    }
+                    else if (light_level > Const.LIGHT_LEVEL_THRESHOLD_LIVING_ROOM) {
+                        if (!mTheme.equals(Const.DARK_THEME)) {
+                            mSharedPreferencesEditor.putString(Const.PREF_THEME, Const.DARK_THEME);
+                            mSharedPreferencesEditor.commit();
+                        }
+                    }
+                    else {
+                        if (!mTheme.equals(Const.NIGHT_THEME)) {
                             mSharedPreferencesEditor.putString(Const.PREF_THEME, Const.NIGHT_THEME);
                             mSharedPreferencesEditor.commit();
                         }
@@ -1189,14 +1359,6 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             public void onAccuracyChanged(Sensor sensor, int i) {
             }
         };
-
-        // Register event listener
-        if (mLightSensor != null) {
-            mSensorManager.registerListener(
-                    mLightSensorEventListener,
-                    mLightSensor,
-                    SensorManager.SENSOR_DELAY_NORMAL);
-        }
     }
 
     // Schedule backup
@@ -1221,25 +1383,75 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 .build();
 
         // Add to the queue
-        // Note: if a worker already exists, do nothing
+        // Note: if an incomplete job exists, cancel and reenqueue
         mBackupWorkManager.getInstance(getApplicationContext()).enqueueUniquePeriodicWork(
                 Const.BACKUP_WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
                 mBackupWorkRequest);
 
         Log.d(Const.TAG, "nano - Backup job scheduled");
+    }
+
+    // Reschedule backup
+    protected void rescheduleBackup() {
+        // Sanity check
+        if (!mIncrementalBackup) return;
+
+        mBackupWorkManager = WorkManager.getInstance(getApplicationContext());
+
+        // Get the id of the existing backup worker
+        List<WorkInfo> workinfo_list;
+        try {
+            workinfo_list = mBackupWorkManager.getWorkInfosForUniqueWork(Const.BACKUP_WORK_NAME).get();
+        } catch (ExecutionException | InterruptedException e) {
+            e.printStackTrace();
+            return;
+        }
+
+        UUID worker_id = workinfo_list.isEmpty() ? null : workinfo_list.get(0).getId();
+        if (worker_id == null) return;
+
+        // Build constraints
+        if (isPowerSaveMode()) {
+            mBackupContraints = new Constraints.Builder()
+                    .setRequiresDeviceIdle(true)
+                    .setRequiresBatteryNotLow(true)
+                    .setRequiresStorageNotLow(true)
+                    .build();
+        }
+        else {
+            mBackupContraints = new Constraints.Builder()
+                    .setRequiresBatteryNotLow(true)
+                    .setRequiresStorageNotLow(true)
+                    .build();
+        }
+
+        // Build request
+        mBackupWorkRequest = new PeriodicWorkRequest.Builder(
+                BackupWorker.class,
+                Const.AUTO_BACKUP_FREQ,
+                TimeUnit.HOURS)
+                .setConstraints(mBackupContraints)
+                .setId(worker_id)
+                .build();
+
+        // Update backup worker
+        mBackupWorkManager.updateWork(mBackupWorkRequest);
+
+        Log.d(Const.TAG, "nano - Backup job rescheduled");
     }
 
     // Cancel backup
     protected void cancelBackup() {
         if (mBackupWorkManager != null) {
             mBackupWorkManager.cancelUniqueWork(Const.BACKUP_WORK_NAME);
+            mBackupWorkManager.cancelUniqueWork(Const.BACKUP_DELAYED_WORK_NAME);  // Also cancel snapshot
             Log.d(Const.TAG, "nano - Backup job cancelled");
         }
     }
 
     // Schedule mirror
-    protected void scheduleMirror() {
+    protected void scheduleMirror(ExistingPeriodicWorkPolicy policy) {
         // Sanity check
         if (!hasMirror()) return;
 
@@ -1261,10 +1473,9 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 .build();
 
         // Add to the queue
-        // Note: if a worker already exists, do nothing
         mMirrorWorkManager.getInstance(getApplicationContext()).enqueueUniquePeriodicWork(
                 Const.MIRROR_WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                policy,
                 mMirrorWorkRequest);
 
         Log.d(Const.TAG, "nano - Mirror job scheduled");
@@ -1347,6 +1558,21 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         sendBroadcast(intent);
     }
 
+    // Show background log
+    protected void showBackgroundLog() {
+        String background_log = mSharedPreferences.getString(Const.BACKGROUND_LOG, Const.NULL_SYM);
+
+        if (!background_log.isEmpty()) {
+            Toast.makeText(getApplicationContext(), background_log, Toast.LENGTH_LONG).show();
+            updateStatus(background_log, null);
+
+            // Reset the log
+            SharedPreferences.Editor editor = mSharedPreferences.edit();
+            editor.putString(Const.BACKGROUND_LOG, Const.NULL_SYM);  // Reset background log
+            editor.apply();
+        }
+    }
+
     // Handle intent
     protected void handleIntent(Intent intent) {
         if (Const.ACTION_VIEW_ENTRY.equals(intent.getAction())) {
@@ -1356,16 +1582,15 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             launchIntent.putExtra(Const.EXTRA_ID, id);
 
             startActivity(launchIntent);
-        } else if (Const.ACTION_ADD_ENTRY.equals(intent.getAction())) {
+        }
+        else if (Const.ACTION_ADD_ENTRY.equals(intent.getAction())) {
             Intent launchIntent = new Intent(this, DisplayDBEntry.class);
             launchIntent.putExtra(Const.EXTRA_ID, -1);
 
             startActivity(launchIntent);
-        } else if (Intent.ACTION_SEARCH.equals(intent.getAction())) {
+        }
+        else if (Intent.ACTION_SEARCH.equals(intent.getAction())) {
             setCriteria(intent.getStringExtra(SearchManager.QUERY).trim());
-            SearchRecentSuggestions suggestions = new SearchRecentSuggestions(this,
-                    SuggestionProvider.AUTHORITY, SuggestionProvider.MODE);
-            suggestions.saveRecentQuery(mCriteria, null);
 
             // Update search history on file if available
             updateSearchHistory(true);
@@ -1375,29 +1600,31 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 mAdapter.changeCursor(mCursor);
                 mAdapter.notifyDataSetChanged();
             }
-        } else if (Intent.ACTION_VIEW.equals(intent.getAction())) {
+        }
+        else if (Intent.ACTION_VIEW.equals(intent.getAction())) {
             if (intent.getType() != null)
                 viewFile(intent);
             else
                 viewLink(intent);
-        } else if ((Intent.ACTION_SEND.equals(intent.getAction())) && (intent.getType() != null)) {
+        }
+        else if ((Intent.ACTION_SEND.equals(intent.getAction())) && (intent.getType() != null) && (intent.getStringExtra(SearchManager.QUERY) == null)) {
             if (Const.PLAIN_TEXT_TYPE.equals(intent.getType())) {
-                String str = intent.getStringExtra(Intent.EXTRA_TEXT);
-                if (!TextUtils.isEmpty(str))
+                String str = Utils.intentToStr(intent);
+                if (!TextUtils.isEmpty(str)) {
                     handleShareTo(str);
+                }
             }
-        } else if (Intent.ACTION_PROCESS_TEXT.equals(intent.getAction())) {
+        }
+        else if (Intent.ACTION_PROCESS_TEXT.equals(intent.getAction())) {
             if (mProcessTextMode == Const.PROCESS_TEXT_PASTE) {
                 String str = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT).toString();
-                if (!TextUtils.isEmpty(str))
+                if (!TextUtils.isEmpty(str)) {
                     handleShareTo(str);
+                }
             }
             else if (mProcessTextMode == Const.PROCESS_TEXT_SEARCH) {
                 String str = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT).toString();
                 setCriteria(str.trim());
-                SearchRecentSuggestions suggestions = new SearchRecentSuggestions(this,
-                        SuggestionProvider.AUTHORITY, SuggestionProvider.MODE);
-                suggestions.saveRecentQuery(mCriteria, null);
 
                 // Update search history on file if available
                 updateSearchHistory(true);
@@ -1408,11 +1635,13 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                     mAdapter.notifyDataSetChanged();
                 }
             }
-        } else if ((Const.ACTION_AUTO_SEND.equals(intent.getAction())) && (intent.getType() != null)) {
+        }
+        else if ((Const.ACTION_AUTO_SEND.equals(intent.getAction())) && (intent.getType() != null)) {
             if (Const.PLAIN_TEXT_TYPE.equals(intent.getType())) {
                 doVoiceMemo(intent);
             }
-        } else
+        }
+        else
             refreshList();
     }
 
@@ -1532,6 +1761,19 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         return (activeNetwork != null && activeNetwork.isConnectedOrConnecting());
     }
 
+    // Check power saving mode
+    protected boolean isPowerSaveMode() {
+        try {
+            if (mPowerManager == null)
+                mPowerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
+
+            return mPowerManager.isPowerSaveMode();
+        } catch (Exception e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
     // Reset criteria
     private void clearSearch() {
         setCriteria(null);
@@ -1559,11 +1801,12 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         if (mCursor.getCount() == 0) {
             mSwipeRefreshLayout.setVisibility(View.GONE);
             mEmptyView.setVisibility(View.VISIBLE);
-            mEmptyView.setOnClickListener(new View.OnClickListener() {
+            mEmptyView.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override
-                public void onClick(View v) {
+                public boolean onLongClick(View v) {
                     clearSearch();
                     refreshList();
+                    return false;
                 }
             });
 
@@ -1586,7 +1829,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     }
 
     // Refresh list
-    protected synchronized void refreshList() {
+    protected /* synchronized */ void refreshList() {
         // Sanity check
         if (!mRefreshListSafe) return;
 
@@ -1631,7 +1874,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                     }
                 }
             } catch (Exception e) {
-                Log.d(Const.TAG, "nano - RescanLocalRepoTask: caught an exception");
+                Log.d(Const.TAG, "nano - RefreshListTask: caught an exception");
                 e.printStackTrace();
             }
             return totalSize;
@@ -1709,7 +1952,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         String count_status;
         int count = 0;
 
-        if (mStatusQ.size() > 0) {
+        if (!mStatusQ.isEmpty()) {
             StringBuilder sb = new StringBuilder();
             for (String s : mStatusQ) {
                 sb.append(s);
@@ -1722,7 +1965,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
             // Add animated effect
             animation = mPushDownIn;
-        } else if ((status == null) || (status.length() == 0)) {
+        } else if ((status == null) || (status.isEmpty())) {
             // Default status
             if (mCursor != null)
                 count = mCursor.getCount();
@@ -1731,9 +1974,9 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 count_status = getResources().getString(R.string.status_no_note);
 
             else
-                count_status = Integer.toString(count) + getResources().getString(R.string.status_count);
+                count_status = count + getResources().getString(R.string.status_count);
 
-            if ((mCriteria != null) && (mCriteria.length() > 0))
+            if ((mCriteria != null) && (!mCriteria.isEmpty()))
                 if ((mCriteria.equals(Const.MODIFIED_AFTER_FILTER)) || (mCriteria.equals(Const.ACCESSED_AFTER_FILTER)))
                     status = Utils.convertCriteriaToStatus(getApplicationContext(), mCriteria, mDateFilter) + ": " + count_status;
 
@@ -1751,6 +1994,14 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             mStatusMsg.startAnimation(animation);
 
         mStatusMsg.setText(status);
+    }
+
+    // Toggle pending status
+    private void togglePendingStatus() {
+        if (getPendingStatus())
+            mStatusMsg.setTypeface(null, Typeface.ITALIC);
+        else
+            mStatusMsg.setTypeface(null, Typeface.NORMAL);
     }
 
     // Get order by
@@ -1811,7 +2062,12 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
     // Sync database
     private void doSync() {
-        doRescanLocalRepo();
+        if (syncLocalRepo())
+            doRescanLocalRepo();
+        else {
+            mRefreshListSafe = true;
+            refreshList();
+        }
     }
 
     // Do rescan local repo
@@ -1860,7 +2116,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                             // Do nothing
                         } else {
                             // Keep deleted copies
-                            if ((mKeepDeletedCopies) && (title != null) && (title.length() > 0) && (!title.contains(Const.CONFLICT_LABEL))) {
+                            if ((mKeepDeletedCopies) && (title != null) && (title.length() > 0) && (!title.matches(Const.CONFLICT_PATTERN))) {
                                 results_temp = mDatasource.getRecordById(id);
                                 if ((results_temp.size() > 0) && (results_temp.get(0).getSize() > 0)) {
                                     if (mMirrorUri != null)
@@ -1947,7 +2203,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                     }
 
                     // Keep deleted copies
-                    if ((mKeepDeletedCopies) && (!title.contains(Const.CONFLICT_LABEL))) {
+                    if ((mKeepDeletedCopies) && (!title.matches(Const.CONFLICT_PATTERN))) {
                         results_temp = mDatasource.getRecordById(id);
                         if ((results_temp.size() > 0) && (results_temp.get(0).getSize() > 0)) {
                             if (mMirrorUri != null)
@@ -1960,7 +2216,9 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                     mDatasource.deleteRecordById(id);
 
                     // Delete file
-                    Utils.deleteFile(getApplicationContext(), mLocalRepoPath, title);
+                    if (mDatasource.getBasicRecordByTitle(title).size() == 0) {
+                        Utils.deleteFile(getApplicationContext(), mLocalRepoPath, title);
+                    }
 
                     if (hasMirror())
                         Utils.deleteSAFSubDirFile(getApplicationContext(), mBackupUri, Const.MIRROR_PATH, title);
@@ -2015,7 +2273,8 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 mSwipeRefreshLayout.setRefreshing(false);
 
             // Refresh the list if needed
-            if (isStaleList(updated)) {
+            // Note: mandatory if mirror is used since the update is between mirror and database bypassing local repo
+            if ((isStaleList(updated)) || (hasMirror())) {
                 refreshList();
             } else
                 updateStatus("", null);
@@ -2082,7 +2341,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                         id = entry.getId();
 
                         // Keep deleted copies
-                        if ((mKeepDeletedCopies) && (!title.contains(Const.CONFLICT_LABEL))) {
+                        if ((mKeepDeletedCopies) && (!title.matches(Const.CONFLICT_PATTERN))) {
                             results_temp = mDatasource.getRecordById(id);
                             if ((results_temp.size() > 0) && (results_temp.get(0).getSize() > 0)) {
                                 if (mMirrorUri != null)
@@ -2436,6 +2695,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         builder.setPositiveButton(R.string.dialog_sd_backup_ok, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface dialog, int id) {
                 doSAFBackupRequest(Const.BACKUP_INSTANT_WORK_TAG);
+                rescheduleBackup();
                 return;
             }
         });
@@ -2483,7 +2743,11 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         builder.setNeutralButton(R.string.dialog_mirror_neutral, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface dialog, int id) {
                 resetLastMirrored();
-                doSAFMirrorSync(Const.MIRROR_ONETIME_WORK_TAG);
+                doSAFMirrorSync(Const.MIRROR_ONETIME_WORK_TAG, ExistingWorkPolicy.REPLACE);
+
+                // Update pending refresh flag
+                setPendingStatus(false);
+                togglePendingStatus();
                 return;
             }
         });
@@ -2550,7 +2814,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                     .build();
 
             mBackupWorkManager.enqueueUniqueWork(
-                    Const.BACKUP_ONETIME_WORK_NAME,
+                    Const.BACKUP_INSTANT_WORK_NAME,
                     ExistingWorkPolicy.KEEP,
                     request);
 
@@ -2558,6 +2822,34 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         }
         else
             updateStatus(getResources().getString(R.string.error_no_writable_external_storage), mBounce);
+    }
+
+    // Do SAF delayed backup request
+    private void doSAFDelayedBackupRequest(String tag) {
+        mBackupWorkManager = WorkManager.getInstance(getApplicationContext());
+
+        if (mBackupUri != null) {
+            // Build constraints
+            Constraints constraints = new Constraints.Builder()
+                    .setRequiresDeviceIdle(true)
+                    .setRequiresBatteryNotLow(true)
+                    .setRequiresStorageNotLow(true)
+                    .build();
+
+            OneTimeWorkRequest request = new OneTimeWorkRequest.Builder
+                    (BackupWorker.class)
+                    .setInitialDelay(Const.BACKUP_DELAY, TimeUnit.HOURS)
+                    .setConstraints(constraints)
+                    .addTag(tag)
+                    .build();
+
+            mBackupWorkManager.enqueueUniqueWork(
+                    Const.BACKUP_DELAYED_WORK_NAME,
+                    ExistingWorkPolicy.KEEP,
+                    request);
+
+            Log.d(Const.TAG, "nano - Backup job requested");
+        }
     }
 
     // Do SAF mirror to
@@ -2583,7 +2875,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     }
 
     // Do SAF mirror sync
-    private void doSAFMirrorSync(String tag) {
+    private void doSAFMirrorSync(String tag, ExistingWorkPolicy policy) {
         // Sanity check
         if (!hasMirror()) return;
 
@@ -2606,7 +2898,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
         mMirrorWorkManager.enqueueUniqueWork(
                 Const.MIRROR_ONETIME_WORK_NAME,
-                ExistingWorkPolicy.KEEP,
+                policy,
                 request);
 
         // Update widget
@@ -2616,6 +2908,147 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         Log.d(Const.TAG, "nano - Mirror job requested");
     }
 
+    // Do SAF delayed mirror sync
+    private void doSAFDelayedMirrorSync(String tag, ExistingWorkPolicy policy) {
+        // Sanity check
+        if (!hasMirror()) return;
+
+        // Show progress
+        showIOProgressBar(null);
+
+        mMirrorWorkManager = WorkManager.getInstance(getApplicationContext());
+
+        // Build constraints
+        Constraints constraints = new Constraints.Builder()
+                .setRequiresBatteryNotLow(true)
+                .setRequiresStorageNotLow(true)
+                .build();
+
+        OneTimeWorkRequest request = new OneTimeWorkRequest.Builder
+                (MirrorWorker.class)
+                .setInitialDelay(Const.MIRROR_MEDIUM_DELAY, TimeUnit.MINUTES)
+                .setConstraints(constraints)
+                .addTag(tag)
+                .build();
+
+        mMirrorWorkManager.enqueueUniqueWork(
+                Const.MIRROR_ONETIME_WORK_NAME,
+                policy,
+                request);
+
+        // Update widget
+        Intent intent = new Intent(Const.ACTION_UPDATE_WIDGET);
+        getApplicationContext().sendBroadcast(intent);
+
+        Log.d(Const.TAG, "nano - Mirror flush job requested");
+    }
+
+    // Do SAF delayed mirror sync
+    private void doSAFDelayedMirrorSync(String tag, ExistingWorkPolicy policy, int delay) {
+        // Sanity check
+        if (!hasMirror()) return;
+
+        // Show progress
+        showIOProgressBar(null);
+
+        mMirrorWorkManager = WorkManager.getInstance(getApplicationContext());
+
+        // Build constraints
+        Constraints constraints = new Constraints.Builder()
+                .setRequiresBatteryNotLow(true)
+                .setRequiresStorageNotLow(true)
+                .build();
+
+        OneTimeWorkRequest request = new OneTimeWorkRequest.Builder
+                (MirrorWorker.class)
+                .setInitialDelay(delay, TimeUnit.MINUTES)
+                .setConstraints(constraints)
+                .addTag(tag)
+                .build();
+
+        mMirrorWorkManager.enqueueUniqueWork(
+                Const.MIRROR_ONETIME_WORK_NAME,
+                policy,
+                request);
+
+        // Update widget
+        Intent intent = new Intent(Const.ACTION_UPDATE_WIDGET);
+        getApplicationContext().sendBroadcast(intent);
+
+        Log.d(Const.TAG, "nano - Mirror flush job requested");
+    }
+
+    // Do SAF mirror push
+    private void doSAFMirrorPush(String tag, ExistingWorkPolicy policy) {
+        // Sanity check
+        if (!hasMirror()) return;
+
+        // Show progress
+        showIOProgressBar(null);
+
+        mMirrorWorkManager = WorkManager.getInstance(getApplicationContext());
+
+        // Build constraints
+        Constraints constraints = new Constraints.Builder()
+                .setRequiresBatteryNotLow(true)
+                .setRequiresStorageNotLow(true)
+                .build();
+
+        OneTimeWorkRequest request = new OneTimeWorkRequest.Builder
+                (MirrorWorker.class)
+                .setConstraints(constraints)
+                .addTag(tag)
+                .addTag(Const.MIRROR_PUSH_TAG)
+                .build();
+
+        mMirrorWorkManager.enqueueUniqueWork(
+                Const.MIRROR_ONETIME_WORK_NAME,
+                policy,
+                request);
+
+        // Update widget
+        Intent intent = new Intent(Const.ACTION_UPDATE_WIDGET);
+        getApplicationContext().sendBroadcast(intent);
+
+        Log.d(Const.TAG, "nano - Mirror flush job requested");
+    }
+
+    // Do SAF delayed mirror push
+    private void doSAFDelayedMirrorPush(String tag, ExistingWorkPolicy policy) {
+        // Sanity check
+        if (!hasMirror()) return;
+
+        // Show progress
+        showIOProgressBar(null);
+
+        mMirrorWorkManager = WorkManager.getInstance(getApplicationContext());
+
+        // Build constraints
+        Constraints constraints = new Constraints.Builder()
+                .setRequiresBatteryNotLow(true)
+                .setRequiresStorageNotLow(true)
+                .build();
+
+        OneTimeWorkRequest request = new OneTimeWorkRequest.Builder
+                (MirrorWorker.class)
+                .setInitialDelay(Const.MIRROR_MEDIUM_DELAY, TimeUnit.MINUTES)
+                .setConstraints(constraints)
+                .addTag(tag)
+                .addTag(Const.MIRROR_PUSH_TAG)
+                .build();
+
+        mMirrorWorkManager.enqueueUniqueWork(
+                Const.MIRROR_ONETIME_WORK_NAME,
+                policy,
+                request);
+
+        // Update widget
+        Intent intent = new Intent(Const.ACTION_UPDATE_WIDGET);
+        getApplicationContext().sendBroadcast(intent);
+
+        Log.d(Const.TAG, "nano - Mirror flush job requested");
+    }
+
     // SAF Import task
     private class ImportSAFTask extends CustomAsyncTask<Void, Integer, Long> {
         private ProgressBar progressBar;
@@ -2623,6 +3056,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         private int i = 0, count = 0;
         private int incr;
         private DocumentFile dir, dest_dir, attachment_dir, font_dir, log_dir;
+        private boolean is_new_db = false;
 
         @Override
         protected Long doInBackground(Void... params) {
@@ -2638,6 +3072,10 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 }
                 else {
                     dest_dir = DocumentFile.fromTreeUri(getApplicationContext(), mRestoreUri);
+
+                    // Restore from a new install / re-install
+                    if (mBackupUri == null)
+                        overwrite = false;
                 }
 
                 for (DocumentFile file : dest_dir.listFiles()) {
@@ -2683,6 +3121,9 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             // Set mirror status
             mMirrorSafe = false;
 
+            // Set database status
+            is_new_db = isNewDatabase();
+
             progressBar = (ProgressBar) findViewById(R.id.progress_bar);
             progressBar.setVisibility(View.VISIBLE);
         }
@@ -2709,6 +3150,10 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
             // Set mirror status
             mMirrorSafe = true;
+
+            // Restore app data for new database
+            if (is_new_db)
+                doAppDataRestore();
         }
 
         @Override
@@ -2738,6 +3183,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             DBEntry entry;
             BufferedReader reader;
             FileInputStream in;
+            boolean sync = syncLocalRepo();
 
             title = Utils.getTitleFromDocumentFileName(getApplicationContext(), file);
 
@@ -2759,10 +3205,10 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                     if ((entry.getModified().after(modified)) || (entry.getModified().equals(modified)))  return;
                 }
 
-                mDatasource.updateRecord(entry.getId(), entry.getTitle(), content, entry.getStar(), modified, true, entry.getTitle());
+                mDatasource.updateRecord(entry.getId(), entry.getTitle(), content, entry.getStar(), modified, sync, entry.getTitle());
             } else {
                 // Create new
-                mDatasource.createRecord(title, content, 0, modified, true);
+                mDatasource.createRecord(title, content, 0, modified, sync);
             }
 
             Log.d(Const.TAG, "nano - importSAFFile: " + title + " processed.");
@@ -3143,14 +3589,19 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         picker.setDescendantFocusability(NumberPicker.FOCUS_BLOCK_DESCENDANTS);
 
         final String[] items = filters.split(";");
-        int idx = Arrays.asList(items).indexOf(mCriteria);
+        int idx;
+
+        if (mCriteria == null)
+            idx = Arrays.asList(items).indexOf(Const.ALL_SYM);
+        else
+            idx = Arrays.asList(items).indexOf(mCriteria);
 
         if (items.length > 0) {
             picker.setMinValue(0);
             picker.setMaxValue(items.length - 1);
             picker.setDisplayedValues(items);
 
-            if (idx > 0)
+            if (idx >= 0)
                 picker.setValue(idx);
 
             picker.setWrapSelectorWheel(true);  // Wrap around
@@ -3265,6 +3716,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         // Add an edit field for metadata search
         final AutoCompleteTextView search_str = new AutoCompleteTextView(this);
         search_str.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        search_str.setTextColor(ContextCompat.getColor(this, R.color.theme_control_activated));
         search_str.requestFocus();
 
         // Setup autocomlete
@@ -3399,24 +3851,29 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         search_str.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
 
         // Setup autocomlete
-        String[] tags = mDatasource.getAllActiveRecordsTitles(mOrderBy, mOrderDirection);
+        String[] titles = mDatasource.getAllActiveRecordsNaturalTitles(Const.SORT_ASC);
         ArrayAdapter<String> adapter =
-                new ArrayAdapter<String>(this, R.layout.dropdown_list_item, tags);
+                new ArrayAdapter<String>(this, R.layout.dropdown_list_item, titles);
         search_str.setAdapter(adapter);
-        search_str.requestFocus();
 
         layout.addView(search_str);
 
         builder.setView(layout);
 
         // Set default value
-        search_str.setText(mShareToHistory);
+        ShortcutInfoCompat shortcut = DynamicShortcutHelper.getDynamicShortcutById(getApplicationContext(), Const.DYNAMIC_SHORTCUT_ID);
+        if (shortcut != null)
+            search_str.setText(shortcut.getLongLabel());
+        else
+            search_str.setText(Const.NULL_SYM);
 
         search_str.setHint(getResources().getString(R.string.hint_share_to));
+        search_str.setTextColor(ContextCompat.getColor(this, R.color.theme_control_highlight));
         search_str.setSingleLine();
 
         // Select all for easy correction
         search_str.setSelectAllOnFocus(true);
+        // search_str.requestFocus();
 
         // Shared content
         final String shared_content = str;
@@ -3432,9 +3889,12 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 ArrayList<DBEntry> results = mDatasource.getRecordByTitle(title);
                 if (results.size() == 1) {
                     temp_id = results.get(0).getId();
-                    mShareToHistory = title;    // Update history
+                    DynamicShortcutHelper.updateDynamicShortcut(getApplicationContext(), results.get(0).getId(), results.get(0).getTitle(), Const.DYNAMIC_SHORTCUT_ID);    // Update direct share
                 } else
                     title = Utils.makeFileName(getApplicationContext(), title);
+
+                // Show progress bar
+                showIOProgressBar(getResources().getString(R.string.status_opening) + "\"" + title + "\" " + Const.ELLIPSIS_SYM);
 
                 // Launch editor
                 Intent intent = new Intent(main_activity, DisplayDBEntry.class);
@@ -3466,7 +3926,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         search_str.startAnimation(mZoomIn);
 
         // Show keyboard
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        Objects.requireNonNull(dialog.getWindow()).setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
         search_str.setOnEditorActionListener(new EditText.OnEditorActionListener() {
             @Override
@@ -3550,7 +4010,6 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
         mCursor = mDatasource.getAllActiveRecordsByLastAccessedCursor(mOrderBy, mOrderDirection, mDateFilter, ">", mPreviewMode);
 
-        mAdapter.changeCursor(mCursor);
         mAdapter.changeCursor(mCursor);
         mAdapter.notifyDataSetChanged();
 
@@ -3657,6 +4116,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
         final EditText search_str = (EditText) layout.findViewById(R.id.input_str);
         search_str.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        search_str.setTextColor(ContextCompat.getColor(this, R.color.theme_control_activated));
         search_str.setSingleLine();
         search_str.requestFocus();
 
@@ -3749,7 +4209,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         dialog.show();
 
         // Show keyboard
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        Objects.requireNonNull(dialog.getWindow()).setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
 
         // Safe to refresh list
         mRefreshListSafe = true;
@@ -3937,6 +4397,10 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         message += "The MIT License (MIT)\n\nCopyright (c) 2014 - 2021 Knut Sveidqvist\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the 'Software'), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.";
 
         message += Const.HORIZONTAL_LINE;
+        message += "About Typograms:\n\n";
+        message += "google/typograms is licensed under the Apache License, Version 2.0 (the \"License\");  you may not use this file except in compliance with the License.  You may obtain a copy of the License at\n\nhttps://www.apache.org/licenses/LICENSE-2.0\n\nUnless required by applicable law or agreed to in writing, software distributed under the License is distributed on an \"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.";
+
+        message += Const.HORIZONTAL_LINE;
         message += "About leaflet.bouncemarker:\n\n";
         message += "The MIT License (MIT)\n\nCopyright (c) 2014 Maxime Hadjinlian\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the 'Software'), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.";
 
@@ -4086,7 +4550,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         dialog.show();
 
         // Show keyboard
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        Objects.requireNonNull(dialog.getWindow()).setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
     }
 
     // Handle empty local repo path simplified version (default to app-specific folder)
@@ -4139,7 +4603,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         dialog.show();
 
         // Show keyboard
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        Objects.requireNonNull(dialog.getWindow()).setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
     }
 
     // Handle unset math url
@@ -4183,7 +4647,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         dialog.show();
 
         // Show keyboard
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        Objects.requireNonNull(dialog.getWindow()).setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
     }
 
     // Voice memo
@@ -4193,6 +4657,8 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
         String title = Utils.makeFileName(getApplicationContext(), Const.VOICE_MEMO_TITLE);
         String content = intent.getStringExtra(Intent.EXTRA_TEXT);
+
+        boolean sync = syncLocalRepo();
 
         if ((title != null) && (content != null)) {
             try {
@@ -4213,10 +4679,10 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                     sb.append(entry.getContent());
                     sb.append(content);
 
-                    mDatasource.updateRecord(entry.getId(), entry.getTitle(), sb.toString(), entry.getStar(), now, true, entry.getTitle());
+                    mDatasource.updateRecord(entry.getId(), entry.getTitle(), sb.toString(), entry.getStar(), now, sync, entry.getTitle());
                     Toast.makeText(getApplicationContext(), title + getResources().getString(R.string.status_updated_remotely), Toast.LENGTH_SHORT).show();
                 } else {
-                    entry = mDatasource.createRecord(title, content, 0, now, true);
+                    entry = mDatasource.createRecord(title, content, 0, now, sync);
                     Toast.makeText(getApplicationContext(), title + getResources().getString(R.string.status_added_remotely), Toast.LENGTH_SHORT).show();
                 }
 
@@ -4359,6 +4825,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                     List<DBEntry> results;
                     String content, search_term, search_history_file;
                     int overflow;
+                    boolean sync = syncLocalRepo();
 
                     // Determine search history file name
                     search_history_file = Utils.makeFileName(getApplicationContext(), Const.SEARCH_HISTORY_FILE);
@@ -4379,13 +4846,13 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
                             // Remove previous appearance of search term to keep it recent
                             if (content.contains(Const.DELIMITER + search_term))
-                                content = content.replaceAll(Const.DELIMITER + search_term, Const.DELIMITER);
+                                content = content.replaceAll(Const.DELIMITER + Pattern.quote(search_term), Const.DELIMITER);
 
                             content = content + search_term;
                         } else
                             content = "";
 
-                        mDatasource.updateRecord(entry.getId(), search_history_file, content, entry.getStar(), new Date(), true, search_history_file);
+                        mDatasource.updateRecord(entry.getId(), search_history_file, content, entry.getStar(), new Date(), sync, search_history_file);
                     }
 
                     // Update recent suggestions
@@ -4430,6 +4897,35 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             }
         } catch (Exception e) {
             e.printStackTrace();
+        }
+    }
+
+    // Refresh dynamic shortcuts
+    protected void refreshDynamicShortcuts() {
+        // Reset shortcuts
+        ShortcutManagerCompat.removeAllDynamicShortcuts(getApplicationContext());
+
+        // Sanity check
+        if (mLauncherTags.isEmpty())
+            return;
+
+        String parts[] = mLauncherTags.split(Const.LAUNCHER_TAG_DELIM);
+        Intent intent;
+        ShortcutInfoCompat shortcut;
+
+        for (int i = 0; i < parts.length; i++) {
+            // Create shortcuts
+            intent = new Intent(getApplicationContext(), MainActivity.class);
+            intent.setAction(Intent.ACTION_SEARCH);
+            intent.putExtra(SearchManager.QUERY, parts[i]);
+
+            shortcut = new ShortcutInfoCompat.Builder(getApplicationContext(), parts[i])
+                    .setShortLabel(parts[i])
+                    .setIcon(IconCompat.createWithResource(getApplicationContext(), R.drawable.ic_bookmark))
+                    .setIntent(intent)
+                    .build();
+
+            ShortcutManagerCompat.pushDynamicShortcut(getApplicationContext(), shortcut);
         }
     }
 
@@ -4528,7 +5024,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                                 String[] parts = rows[i].split(Pattern.quote(Const.SETTINGS_DELIMITER));
 
                                 // Skip log
-                                if ((parts[0].equals(Const.AUTO_BACKUP_LOG)) || (parts[0].equals(Const.SYNC_LOG)))
+                                if ((parts[0].equals(Const.AUTO_BACKUP_LOG)) || (parts[0].equals(Const.AUTO_MIRROR_LOG)) || (parts[0].equals(Const.BACKGROUND_LOG)) || (parts[0].equals(Const.MIRROR_TIMESTAMP)) || (parts[0].equals(Const.SYNC_LOG)) || (!parts[0].startsWith(Const.PACKAGE)))
                                     continue;
 
                                 // Skip local repository path (should only be set via UI)
@@ -4559,6 +5055,9 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
                 // 3. Restore search history if available
                 restoreSearchHistory();
+
+                // 4. Restore dynamic shortcuts
+                refreshDynamicShortcuts();
 
                 status = getResources().getString(R.string.status_app_data_restored);
             } else
@@ -4637,8 +5136,12 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             DBEntry entry;
             String content = "", app_data_file, app_settings_file;
             int count;
+            boolean sync = syncLocalRepo();
 
-            // 1. Backup metadata
+            // 1. Remove app data conflicts
+            mDatasource.removeAppDataConflicts();
+
+            // 2. Backup metadata
             results = mDatasource.getAllActiveContentlessRecords(mOrderBy, mOrderDirection);
             count = results.size();
 
@@ -4662,12 +5165,12 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
             if (results.size() == 1) {
                 entry = results.get(0);
-                mDatasource.updateRecord(entry.getId(), app_data_file, content, entry.getStar(), null, true, app_data_file);
+                mDatasource.updateRecord(entry.getId(), app_data_file, content, entry.getStar(), null, sync, app_data_file);
             } else if (results.size() == 0) {
                 mDatasource.createRecord(app_data_file, content, 0, null, true);
             }
 
-            // 2. Backup settings
+            // 3. Backup settings
             Map<String, ?> prefs = new TreeMap<>(PreferenceManager.getDefaultSharedPreferences(getApplicationContext()).getAll());
             String key, value;
             content = "";
@@ -4676,7 +5179,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
                 value = pref.getValue().toString();
 
                 // Skip log
-                if ((key.equals(Const.AUTO_BACKUP_LOG)) || (key.equals(Const.SYNC_LOG)) || (!key.startsWith(Const.PACKAGE)))
+                if ((key.equals(Const.AUTO_BACKUP_LOG)) || (key.equals(Const.AUTO_MIRROR_LOG)) || (key.equals(Const.BACKGROUND_LOG)) || (key.equals(Const.MIRROR_TIMESTAMP)) || (key.equals(Const.SYNC_LOG)) || (!key.startsWith(Const.PACKAGE)))
                     continue;
 
                 // Skip local repository path (should only be saved via UI)
@@ -4691,9 +5194,9 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             results = mDatasource.getRecordByTitle(app_settings_file);
             if (results.size() == 1) {
                 entry = results.get(0);
-                mDatasource.updateRecord(entry.getId(), app_settings_file, content, entry.getStar(), null, true, app_settings_file);
+                mDatasource.updateRecord(entry.getId(), app_settings_file, content, entry.getStar(), null, sync, app_settings_file);
             } else if (results.size() == 0) {
-                mDatasource.createRecord(app_settings_file, content, 0, null, true);
+                mDatasource.createRecord(app_settings_file, content, 0, null, sync);
             }
 
             return totalSize;
@@ -4759,6 +5262,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             DBEntry entry;
             String content = "", app_data_file;
             int count;
+            boolean sync = syncLocalRepo();
 
             // Backup metadata
             results = mDatasource.getAllActiveContentlessRecords(mOrderBy, mOrderDirection);
@@ -4781,9 +5285,9 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
             results = mDatasource.getRecordByTitle(app_data_file);
             if (results.size() == 1) {
                 entry = results.get(0);
-                mDatasource.updateRecord(entry.getId(), app_data_file, content, entry.getStar(), null, true, app_data_file);
+                mDatasource.updateRecord(entry.getId(), app_data_file, content, entry.getStar(), null, sync, app_data_file);
             } else if (results.size() == 0) {
-                mDatasource.createRecord(app_data_file, content, 0, null, true);
+                mDatasource.createRecord(app_data_file, content, 0, null, sync);
             }
 
             return totalSize;
@@ -4863,7 +5367,7 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
     // Load preferences
     private void loadPref() {
         try {
-            mSharedPreferences = PreferenceManager.getDefaultSharedPreferences(getApplicationContext());
+            mSharedPreferences = getApplicationContext().getSharedPreferences(Const.PACKAGE + "_preferences", Context.MODE_PRIVATE);
             mSharedPreferencesEditor = mSharedPreferences.edit();
 
             // Retrieve preference values
@@ -4887,16 +5391,17 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
             // Hacks
             mOled = mSharedPreferences.getBoolean(Const.PREF_OLED, false);
-            mEvalBuiltInVariables = mSharedPreferences.getBoolean(Const.PREF_EVAL_BUILT_IN_VARIALBES, false);
+            mEvalBuiltInVariables = mSharedPreferences.getBoolean(Const.PREF_EVAL_BUILT_IN_VARIABLES, false);
             mLowSpaceMode = mSharedPreferences.getBoolean(Const.PREF_LOW_SPACE_MODE, false);
             mLocalPriorityTag = mSharedPreferences.getString(Const.PREF_LOCAL_PRIORITY_TAG, "");
             mRemotePriorityTag = mSharedPreferences.getString(Const.PREF_REMOTE_PRIORITY_TAG, "");
             mPreviewMode = mSharedPreferences.getString(Const.PREF_PREVIEW_MODE, Const.PREVIEW_AT_END);
             mCustomDateFormat = mSharedPreferences.getString(Const.PREF_CUSTOM_DATE_FORMAT, "");
-            mKeepDeletedCopies = mSharedPreferences.getBoolean(Const.PREF_KEEP_DELETED_COPIES, false);
+            mKeepDeletedCopies = mSharedPreferences.getBoolean(Const.PREF_KEEP_DELETED_COPIES, true);
             mProcessTextMode = Integer.valueOf(mSharedPreferences.getString(Const.PREF_PROCESS_TEXT_MODE, String.valueOf(Const.PROCESS_TEXT_DISABLED)));
             mMaxSyncLogFileSize = Integer.valueOf(mSharedPreferences.getString(Const.PREF_MAX_SYNC_LOG_FILE_SIZE, String.valueOf(Const.MAX_SYNC_LOG_FILE_SIZE))) * Const.ONE_KB;
             mMaxSyncLogFileAge = Integer.valueOf(mSharedPreferences.getString(Const.PREF_MAX_SYNC_LOG_FILE_AGE, String.valueOf(Const.MAX_SYNC_LOG_FILE_AGE)));
+            mLauncherTags = mSharedPreferences.getString(Const.PREF_LAUNCHER_TAGS, "");
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -4917,10 +5422,12 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
 
                     // Schedule / cancel backup
                     if (mIncrementalBackup) {
-                        scheduleBackup();
-
                         // Request permission of backup uri
-                        openDocumentTree(Const.REQUEST_CODE_PICK_BACKUP_URI);
+                        // Ignore if triggered by a restore, clear the status instead
+                        if (mRestoreUri != null)
+                            mRestoreUri = null;
+                        else
+                            openDocumentTree(Const.REQUEST_CODE_PICK_BACKUP_URI);
                     } else {
                         cancelBackup();
 

@@ -1,29 +1,41 @@
 [![GPL Licensed](https://img.shields.io/badge/license-GPL-brightgreen.svg?style=flat-square)](LICENSE.md)
-[![Total Downloads](https://img.shields.io/github/downloads/appml/neutrinote/total.svg)]()
+![GitHub Downloads](https://img.shields.io/github/downloads/appml/neutrinote/total)
 
-[Official](https://neutrinote.wordpress.com/) | [FAQ](https://neutrinote.wordpress.com/how-do-i/) | [Documentation](https://appml.github.io/nano/) | [Mastodon](https://mastodon.social/@neutrinote) | [XDA](https://forum.xda-developers.com/t/app-4-4-neutrinote-a-hub-of-written-thoughts-in-fast-searchable-plain-text.3182426)
+[![IzzyOnDroid Yearly Downloads](https://img.shields.io/badge/dynamic/json?url=https://dlstats.izzyondroid.org/iod-stats-collector/stats/basic/yearly/rolling.json&query=$.['com.appmindlab.nano']&label=IzzyOnDroid%20yearly%20downloads)](https://apt.izzysoft.de/packages/com.appmindlab.nano)
 
-<div style="display:flex" >
-<a href="https://play.google.com/store/apps/details?id=com.appmindlab.nano">
+[Official](https://appml.gitbook.io/nano/) | [FAQ](https://appml.gitbook.io/nano/readme/how-do-i...) | [Documentation](https://appml.github.io/nano/) | [Mastodon](https://mastodon.social/@neutrinote) | [XDA](https://forum.xda-developers.com/t/app-4-4-neutrinote-a-hub-of-written-thoughts-in-fast-searchable-plain-text.3182426)
+
+<div>
+<!-- a href="https://play.google.com/store/apps/details?id=com.appmindlab.nano">
     <img src="https://play.google.com/intl/en_us/badges/images/generic/en_badge_web_generic.png"
          alt="Get it on Google Play" 
          height="64" />
-</a>
-<a href="https://f-droid.org/packages/com.appmindlab.nano">
-    <img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png"
-         alt="Get it on F-Droid"
-         height="64">
-</a>
-</div><br/>
+</a -->
+    <a href="https://f-droid.org/packages/com.appmindlab.nano">
+        <img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png"
+             alt="Get it on F-Droid"
+             height="64">
+    </a>
+</div>
+
+<div>
+    <a href="https://apt.izzysoft.de/packages/com.appmindlab.nano">
+        <img src="https://codeberg.org/IzzyOnDroid/assets/media/branch/main/IzzyOnDroidButtonGreyBorder_nofont.png"
+         alt="Get it at IzzyOnDroid"
+         height="45">
+    </a>
+</div>
 
 # neutriNote (Community Edition)
 
 
 ## What is neutriNote?
 
-Let's say plain text is the most basic unit of written information.
+In short, a way to engineer your plain text.
 
-Then the boundaries between written thoughts in formatted / unformatted text, math (LaTeX), rich markdown, ASCII drawings, and so on, are artificially imposed.  neutriNote reclaims the paradigm by preserving all contents in a text-centric searchable repository. Unlike the emphasis on traditional text editing function found in most mainline writing apps, neutriNote focuses instead on the long-term searchability of information so that cognitive load may be reduced through note-taking, with an writing experience totally open to customization.
+Let's say plain text is the most basic unit of written information.  Plain Text Is All You Need.
+
+Then the boundaries between written thoughts in formatted / unformatted text, math (LaTeX), rich markdown, ASCII drawings, and so on, are artificially imposed.  neutriNote reclaims the paradigm by preserving all contents in a text-centric searchable repository. Unlike the emphasis on traditional text editing function found in most mainline writing apps, neutriNote focuses instead on the long-term searchability of information so that [cognitive load](https://github.com/zakirullin/cognitive-load) may be reduced through note-taking, with an writing experience totally open to customization.
 
 
 ## Community Edition
@@ -36,7 +48,7 @@ This edition is identical to [**Play Store Edition**](https://play.google.com/st
 neutriNote is designed to be ultra compact so as to operate smoothly on as many aging hardwares as possible.  Features and dependencies are carefully vetted to minimize impacts on search performance and to provide highly performant long note editing, with enough customization [options](https://appml.github.io/nano/) for users to build their own sustainable tools within the app.  Its versatile search mechanism is based upon a simple, non-hierarchical data structure that provides near instant access O(1) to any piece of text stored by the app.  Think of these as cognitive shortcuts to recall anything from your writings anytime with minimal lags.
 
 
-## Features
+## Modern Note-Taking Features
 
 - Everything stored in UTF8 plain text
 - Support rich markdown with math support (LaTeX)
@@ -48,7 +60,11 @@ neutriNote is designed to be ultra compact so as to operate smoothly on as many 
 - Theme with color temperature and OLED support
 - Built-in text expansion/shortcut support
 - Offline, near instant search & replace
+- In-note JavaScript evaluation (REPL)
+- Built-in HTML/XML tag expansion
 - Integrated tools: popup dictionary, clipboard viewer, barcode scanner, ASCII art, and more
+- Diagram support
+- ASCII art to SVG support
 - Local storage for privacy, yet easy to add sync
 - PDF/HTML export
 - ZERO anti-feature
@@ -88,7 +104,5 @@ The project is licensed under the [GNU General Public License version 3 or later
 
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
-
 
 

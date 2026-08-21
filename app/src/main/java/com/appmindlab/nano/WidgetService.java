@@ -47,6 +47,7 @@ public class WidgetService extends RemoteViewsService {
 
         @Override
         public void onDestroy() {
+            Log.d(Const.TAG, "nano - WidgetService: onDestroy() ");
             mDatasource.close();
         }
 
@@ -85,7 +86,7 @@ public class WidgetService extends RemoteViewsService {
             rv.setTextViewText(R.id.widget_item_content, entry.content);
 
             // Next, we set an intent so that clicking on this view will result
-            // in launching of the app with approproate record
+            // in launching of the app with appropriate record
             Bundle extras = new Bundle();
             extras.putInt(AppWidgetManager.EXTRA_APPWIDGET_ID, mAppWidgetId);
             extras.putLong(Const.EXTRA_ID, entry.id);
@@ -104,6 +105,8 @@ public class WidgetService extends RemoteViewsService {
                 WidgetItem item;
                 String title, content;
                 String preview_mode = mSharedPreferences.getString(Const.PREF_PREVIEW_MODE, Const.PREVIEW_AT_END);
+                String order_by = mSharedPreferences.getString(Const.PREF_WIDGET_ORDER_BY, Const.SORT_BY_TITLE);
+                String order_direction = mSharedPreferences.getString(Const.PREF_WIDGET_ORDER_BY_DIRECTION, Const.SORT_ASC);
 
                 Log.d(Const.TAG, "nano - WidgetService: update() ");
 
@@ -113,11 +116,11 @@ public class WidgetService extends RemoteViewsService {
                 mWidgetItems.clear();
 
                 // Starred items by default
-                List<DBEntry> results = mDatasource.getAllActiveStarredRecords(Const.SORT_BY_TITLE, "ASC");
+                List<DBEntry> results = mDatasource.getAllActiveStarredRecords(order_by, order_direction);
 
                 // Fall back to default
-                if ((results == null) || (results.size() == 0)) {
-                    results = mDatasource.getAllActiveRecords(Const.SORT_BY_TITLE, "ASC");
+                if ((results == null) || (results.isEmpty())) {
+                    results = mDatasource.getAllActiveRecords(order_by, order_direction);
                 }
 
                 for (int i = 0; i < results.size(); i++) {
@@ -136,7 +139,7 @@ public class WidgetService extends RemoteViewsService {
                             content = Utils.subStringWordBoundary(content, 0, Const.WIDGET_LEN-1);
                         }
                         else {
-                            content = content.substring(content.length() - Const.WIDGET_LEN, content.length());
+                            content = content.substring(content.length() - Const.WIDGET_LEN);
                             content = Utils.subStringWordBoundary(content, 1, Const.WIDGET_LEN);
                         }
                     }

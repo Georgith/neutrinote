@@ -10,12 +10,18 @@ import android.location.Location;
 import android.os.Build;
 import android.os.Bundle;
 import android.preference.PreferenceManager;
+import android.util.Log;
 import android.widget.Toast;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.RemoteInput;
 
+import org.ocpsoft.prettytime.PrettyTime;
+
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
+import java.util.Locale;
 
 public class NotificationReceiver extends BroadcastReceiver {
     // SQLite related
@@ -23,6 +29,7 @@ public class NotificationReceiver extends BroadcastReceiver {
 
     // Settings related
     private SharedPreferences mSharedPreferences;
+    private boolean mEvalBuiltInVariables = false;
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -34,7 +41,8 @@ public class NotificationReceiver extends BroadcastReceiver {
             }
 
             // Setup preferences
-            mSharedPreferences = PreferenceManager.getDefaultSharedPreferences(context);
+            mSharedPreferences = context.getSharedPreferences(Const.PACKAGE + "_preferences", Context.MODE_PRIVATE);
+            mEvalBuiltInVariables = mSharedPreferences.getBoolean(Const.PREF_EVAL_BUILT_IN_VARIABLES, false);
 
             // Append to scrapbook
             doAppendScrapbook(context, intent);
@@ -50,10 +58,10 @@ public class NotificationReceiver extends BroadcastReceiver {
             Bundle bundle = RemoteInput.getResultsFromIntent(intent);
             if (bundle != null) {
                 String input = bundle.getCharSequence(Const.SCRAPBOOK_NOTIFICATION_KEY).toString();
+                String expr = input;
 
                 // Evaluate built-in variables
-                boolean eval_built_in_variables = mSharedPreferences.getBoolean(Const.PREF_EVAL_BUILT_IN_VARIALBES, false);
-                if (eval_built_in_variables) {
+                if (mEvalBuiltInVariables) {
                     String custom_date_format = mSharedPreferences.getString(Const.PREF_CUSTOM_DATE_FORMAT, "");
                     String custom_time_format = mSharedPreferences.getString(Const.PREF_CUSTOM_TIME_FORMAT, "");
 
@@ -83,7 +91,32 @@ public class NotificationReceiver extends BroadcastReceiver {
                 if ((store_location) && (location != null))
                     mDatasource.updateRecordCoordinates(entry.getId(), location.getLatitude(), location.getLongitude());
 
-                Toast.makeText(context, scrapbook_file + context.getResources().getString(R.string.status_scrapbook_updated), Toast.LENGTH_LONG).show();
+                // Set pending fresh flag
+                try {
+                    MainActivity.setPendingStatus(true);
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+
+                // Evaluate math
+                if (Utils.isMathExpression(expr)) {
+                    try {
+                        String result = Double.toString(Utils.eval(expr.toLowerCase()));
+                        Toast.makeText(context, expr + Const.EQUAL_SYM + result, Toast.LENGTH_LONG).show();
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                    }
+                }
+                else
+                    Toast.makeText(context, scrapbook_file + context.getResources().getString(R.string.status_scrapbook_updated), Toast.LENGTH_LONG).show();
+
+                // Notify editor
+                if (DisplayDBEntry.display_dbentry != null)
+                    DisplayDBEntry.display_dbentry.notifyChange(scrapbook_file);
+
+                // Update widget
+                intent = new Intent(Const.ACTION_UPDATE_WIDGET);
+                context.sendBroadcast(intent);
             }
 
             // Reset notification
@@ -107,6 +140,10 @@ public class NotificationReceiver extends BroadcastReceiver {
         Intent paste_intent, goto_intent;
         PendingIntent paste_pending_intent, goto_pending_intent;
 
+        // Preview
+        PrettyTime pretty_time = new PrettyTime(Locale.getDefault());
+        Date timestamp = entry.getModified();
+
         // Clear existing notification
         manager.cancel(notification_id);
 
@@ -114,7 +151,9 @@ public class NotificationReceiver extends BroadcastReceiver {
         builder = new NotificationCompat.Builder(context, Const.SCRAPBOOK_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_mode_edit_vector)
                 .setOngoing(true)
-                .setContentTitle(title);
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setContentTitle(title)
+                .setContentText(Utils.readableFileSize(entry.getSize()) + " / "  + pretty_time.format(timestamp));
 
         // Remote input
         remote_input = new RemoteInput.Builder(Const.SCRAPBOOK_NOTIFICATION_KEY)
@@ -130,7 +169,7 @@ public class NotificationReceiver extends BroadcastReceiver {
                 PendingIntent.FLAG_MUTABLE);
 
         paste_action = new NotificationCompat.Action.Builder(
-                android.R.drawable.sym_action_chat, context.getResources().getString(R.string.scrapbook_paste), paste_pending_intent)
+                android.R.drawable.sym_action_chat, context.getResources().getString(R.string.scrapbook_write), paste_pending_intent)
                 .addRemoteInput(remote_input)
                 .setAllowGeneratedReplies(false)
                 .build();

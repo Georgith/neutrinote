@@ -11,6 +11,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 
+import androidx.annotation.Keep;
 import androidx.fragment.app.Fragment;
 
 import java.util.Arrays;
@@ -20,6 +21,7 @@ import java.util.Locale;
  * Created by saelim on 7/31/2015.
  */
 
+@Keep
 public class EditToolFragment extends Fragment implements View.OnClickListener, View.OnLongClickListener  {
     OnEditToolFragmentSelectedListener mCallback;
 
@@ -37,7 +39,7 @@ public class EditToolFragment extends Fragment implements View.OnClickListener, 
         Button button_markdown, button_timestamp, button_datestamp, button_locationstamp, button_text_expand, button_draw;
         Button button_top, button_bottom;
         Button button_local_find, button_local_replace;
-        Button button_barcode, button_image, button_ocr;
+        Button button_barcode, button_image, button_ocr, button_attach;
         Button button_define, button_calculate, button_web_search;
         Button button_encrypt, button_decrypt;
         Button button_close;
@@ -174,8 +176,16 @@ public class EditToolFragment extends Fragment implements View.OnClickListener, 
         button_ocr.setOnLongClickListener(this);
         button_ocr.setTypeface(font_awesome);
 
-        if ((Arrays.asList(excluded).contains(Const.BUTTON_OCR)) || (!Utils.hasPackage(getActivity(), Const.OCR_PACKAGE_NAME)))
+        if ((Arrays.asList(excluded).contains(Const.BUTTON_OCR)) || ((!Utils.hasPackage(getActivity(), Const.GOOGLE_LENS_PACKAGE_NAME) && (!Utils.hasPackage(getActivity(), Const.OCR_PACKAGE_NAME)))))
             button_ocr.setVisibility(View.GONE);
+
+        button_attach = (Button) v.findViewById(R.id.button_attach);
+        button_attach.setOnClickListener(this);
+        button_attach.setOnLongClickListener(this);
+        button_attach.setTypeface(font_awesome);
+
+        if (Arrays.asList(excluded).contains(Const.BUTTON_ATTACH))
+            button_attach.setVisibility(View.GONE);
 
         button_define = (Button) v.findViewById(R.id.button_define);
         button_define.setOnClickListener(this);

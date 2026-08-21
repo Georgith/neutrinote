@@ -8,6 +8,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -15,10 +16,12 @@ import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
+import android.graphics.Point;
 import android.graphics.Typeface;
 import android.location.Address;
 import android.location.Geocoder;
@@ -29,11 +32,14 @@ import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.preference.PreferenceManager;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.text.Html;
 import android.text.Layout;
 import android.text.Selection;
@@ -42,11 +48,13 @@ import android.text.TextUtils;
 import android.text.method.KeyListener;
 import android.text.method.LinkMovementMethod;
 import android.text.util.Linkify;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.MimeTypeMap;
@@ -61,9 +69,12 @@ import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.documentfile.provider.DocumentFile;
+import androidx.javascriptengine.JavaScriptIsolate;
+import androidx.javascriptengine.JavaScriptSandbox;
 
 import com.google.android.material.snackbar.Snackbar;
 import com.google.common.base.Joiner;
+import com.google.common.util.concurrent.ListenableFuture;
 
 import org.ocpsoft.prettytime.PrettyTime;
 
@@ -75,10 +86,15 @@ import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.FilenameFilter;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
+import java.lang.reflect.Field;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.text.BreakIterator;
 import java.text.DateFormat;
 import java.text.DecimalFormat;
@@ -91,9 +107,14 @@ import java.util.Calendar;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Stack;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -119,6 +140,9 @@ public class Utils {
 
     // UI
     protected static float mLightLevel = Const.LIGHT_LEVEL_THRESHOLD_DIRECT_SUNLIGHT;
+
+    // JavaScript sandbox
+    protected static ListenableFuture<JavaScriptSandbox> mJSSandbox;
 
     ///////////////////////
     // String Manipulation
@@ -171,6 +195,45 @@ public class Utils {
         return str.indexOf(".") != -1;
     }
 
+    // Lowercase the first character of a string
+    public static String lowercaseFirstChar(String str) {
+        if (str == null || str.isEmpty()) {
+            return str;
+        }
+
+        // 1. Get the first char as a primitive type and convert it
+        char firstChar = str.charAt(0);
+        char lowercasedFirstChar = Character.toLowerCase(firstChar);
+
+        // 2. Return the new string
+        return lowercasedFirstChar + str.substring(1);
+    }
+
+    // Lowercase url protocol
+    protected static String lowercaseProtocol(String url) {
+        // Regular expression to match the protocol part (e.g., "HTTP://" or "FTP:")
+        // It captures one or more word characters (the protocol name) followed by "://" or ":"
+        String regex = "^([a-zA-Z]+)(://|:)";
+
+        // Replace the matched protocol part using a lambda expression or a Matcher
+        // We use a Matcher in this case to easily convert the captured group to lowercase
+        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile(regex);
+        java.util.regex.Matcher matcher = pattern.matcher(url);
+
+        if (matcher.find()) {
+            // Group 1 is the protocol name (e.g., "HTTP", "HTTPS", "FTP")
+            String protocol = Objects.requireNonNull(matcher.group(1)).toLowerCase();
+            // Group 2 is the separator (e.g., "://" or ":")
+            String separator = matcher.group(2);
+
+            // Reconstruct the string with the lowercase protocol
+            return protocol + separator + url.substring(matcher.end());
+        }
+
+        // If no match is found (it's not a URL with a protocol), return the original string
+        return url;
+    }
+
     // Seek to next space
     protected static int seekToNextSpace(EditText text, int start) {
         Spannable temp = text.getText();
@@ -221,8 +284,10 @@ public class Utils {
     // Replace string
     protected static synchronized void replaceString(EditText text, int start, int end, String replacement) {
         // Skip if identical
-        if ((start >= 0) && (end >= 0) && (start < end))
+        if ((start >= 0) && (end >= 0) && (start < end)) {
             text.getText().replace(start, end, replacement);
+            text.requestFocus();
+        }
     }
 
     // Remove zero width spaces
@@ -271,15 +336,7 @@ public class Utils {
     // Count words
     protected static int countWords(final String phrase) {
         try {
-            String temp;
-            String[] items;
-
-            temp = phrase.replaceAll("[^\\p{Alpha}]+", " ");
-            temp = temp.trim();
-
-            items = temp.split(" ");
-
-            return items.length;
+            return phrase.split("\\s").length;
         } catch (Exception e) {
             e.printStackTrace();
             return 0;
@@ -292,6 +349,23 @@ public class Utils {
             return String.format("%,d", value);
         } catch (Exception e) {
             return Long.toString(value);
+        }
+    }
+
+    // Get first symbol
+    protected static String getFirstSymbol(String text, int len) {
+        // Regular expression to match emoji characters
+        String emoji_pattern = "^[\\p{So}\\p{Cn}]";  // Match only if it starts with an emoji
+
+        // Create a pattern and matcher
+        Pattern pattern = Pattern.compile(emoji_pattern);
+        Matcher matcher = pattern.matcher(text);
+
+        // Check if string starts with emoji
+        if (matcher.find()) {
+            return matcher.group(); // Extract the emoji
+        } else {
+            return text.substring(0, len).toUpperCase(Locale.getDefault());
         }
     }
 
@@ -329,6 +403,9 @@ public class Utils {
         else if (criteria.startsWith(Const.INQUERY))
             criteria = criteria.substring(Const.INQUERY.length()).trim();
 
+        else if (criteria.startsWith(Const.SCOPEQUERY))
+            criteria = criteria.substring(Const.SCOPEQUERY.length()).trim();
+
         else if (criteria.startsWith(Const.SIMILARQUERY))
             return criteria.substring(Const.SIMILARQUERY.length()).trim();
 
@@ -361,6 +438,20 @@ public class Utils {
             parts[i] = parts[i].replace("?", "\\w").replace("*", "\\w*").trim();
 
         return Joiner.on(",").join(parts);
+    }
+
+    // Strip context from criteria
+    protected static String removeCriteriaContext(String criteria) {
+        // testing
+        Log.d(Const.TAG, "nano - removeCriteriaContext, criteria: " + criteria);
+
+        if ((criteria.equals(Const.NULL_SYM)) || ((!criteria.startsWith(Const.INQUERY)) && (!criteria.startsWith(Const.SCOPEQUERY))))
+            return criteria;
+
+        if (criteria.contains(","))
+            return criteria.substring(criteria.indexOf(",") + 1);
+
+        return Const.NULL_SYM;
     }
 
     // Convert criteria into Regex syntax
@@ -468,7 +559,12 @@ public class Utils {
         }
 
         if (str.contains(Const.CLIPBOARD_VAR)) {
-            str = str.replaceAll(Const.CLIPBOARD_VAR, Utils.getClipboardText(context, (ClipboardManager) context.getSystemService(CLIPBOARD_SERVICE), -1, false)).trim();
+            str = str.replaceAll(Const.CLIPBOARD_VAR, Utils.getClipboardText(context, (ClipboardManager) context.getSystemService(CLIPBOARD_SERVICE), -1, false));
+            if (escape) str = escapeRegexSym(str);
+        }
+
+        if (str.contains(Const.LOCATION_VAR)) {
+            str = str.replaceAll(Const.LOCATION_VAR, Utils.getAddress(context));
             if (escape) str = escapeRegexSym(str);
         }
 
@@ -626,20 +722,24 @@ public class Utils {
 
     // Insert a pair of markdown symbols
     protected static synchronized void insertMarkdownSymbolPair(EditText text, String leftSymbol, String rightSymbol, String defaultSymbol, String indentChar) {
-        int start = Math.min(text.getSelectionStart(), text.getSelectionEnd());
-        int end = Math.max(text.getSelectionStart(), text.getSelectionEnd());
+        try {
+            int start = Math.min(text.getSelectionStart(), text.getSelectionEnd());
+            int end = Math.max(text.getSelectionStart(), text.getSelectionEnd());
 
-        if ((start >= 0) && (end >= 0)) {
-            if (start == end) {
-                if (indentChar != null)
-                    insertMarkdownSymbolAutoIndent(text, defaultSymbol, indentChar);
-                else
-                    text.getText().insert(start, defaultSymbol);
+            if ((start >= 0) && (end >= 0)) {
+                if (start == end) {
+                    if (indentChar != null)
+                        insertMarkdownSymbolAutoIndent(text, defaultSymbol, indentChar);
+                    else
+                        text.getText().insert(start, defaultSymbol);
+                }
+                else {
+                    text.getText().insert(start, leftSymbol);
+                    text.getText().insert(end + 1, rightSymbol);
+                }
             }
-            else {
-                text.getText().insert(start, leftSymbol);
-                text.getText().insert(end + 1, rightSymbol);
-            }
+        } catch (Exception e) {
+            e.printStackTrace();
         }
     }
 
@@ -653,22 +753,27 @@ public class Utils {
     }
 
     // Fill blank spaces with markdown symbols
+    // Fill blank spaces with markdown symbols
     protected static synchronized void fillMarkdownSymbol(EditText text, String symbol, String indentChar) {
-        int start = Math.min(text.getSelectionStart(), text.getSelectionEnd());
-        int end = Math.max(text.getSelectionStart(), text.getSelectionEnd());
-        String source, target;
+        try {
+            int start = Math.min(text.getSelectionStart(), text.getSelectionEnd());
+            int end = Math.max(text.getSelectionStart(), text.getSelectionEnd());
+            String source, target;
 
-        if ((start >= 0) && (end >= 0)) {
-            if (start == end)
-                if (indentChar != null)
-                    insertMarkdownSymbolAutoIndent(text, symbol, indentChar);
-                else
-                    text.getText().insert(start, symbol);
-            else {
-                source = text.getText().toString().substring(start, end);
-                target = source.replaceAll(" ", symbol);
-                text.getText().replace(start, end, target);
+            if ((start >= 0) && (end >= 0)) {
+                if (start == end)
+                    if (indentChar != null)
+                        insertMarkdownSymbolAutoIndent(text, symbol, indentChar);
+                    else
+                        text.getText().insert(start, symbol);
+                else {
+                    source = text.getText().toString().substring(start, end);
+                    target = source.replaceAll(" ", symbol);
+                    text.getText().replace(start, end, target);
+                }
             }
+        } catch (Exception e) {
+            e.printStackTrace();
         }
     }
 
@@ -708,6 +813,7 @@ public class Utils {
             if ((start >= 0) && (end >= 0)) {
                 text.getText().replace(start, end, str, 0, str.length());
                 text.setSelection(start + str.length());
+                text.requestFocus();
             }
         }
     }
@@ -771,6 +877,246 @@ public class Utils {
             return Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString();
         else
             return Html.fromHtml(html).toString();
+    }
+
+    // Make opening and closing tags
+    private static String[] makeTagPair(String tag) {
+        String opening_tag, closing_tag, tag_class;
+        String content;
+        String[] parts, pairs = new String[3];
+
+        // Handle content
+        pairs[2] = Const.TAG_PLACEHOLDER_SYM;
+        if (tag.contains(Const.TAG_CONTENT_OPEN_SYM) && tag.contains(Const.TAG_CONTENT_CLOSE_SYM)) {
+            // Extract content
+            content = tag.substring(tag.indexOf(Const.TAG_CONTENT_OPEN_SYM)+1, tag.indexOf(Const.TAG_CONTENT_CLOSE_SYM));
+            pairs[2] = content + Const.TAG_PLACEHOLDER_SYM;
+
+            // Remove the content
+            tag = tag.replace(Const.TAG_CONTENT_OPEN_SYM + content + Const.TAG_CONTENT_CLOSE_SYM, Const.NULL_SYM);
+        }
+
+        // Handle class and id
+        opening_tag = tag;
+        closing_tag = tag;
+
+        if (tag.length() > 0) {
+            if (tag.contains(Const.TAG_CLASS_SYM)) {
+                // Prepare attributes containing dots
+                if (tag.contains(Const.TAG_ATTR_OPEN_SYM)) {
+                    parts = tag.split("\\" + Const.TAG_ATTR_OPEN_SYM);
+                    for (int i=0; i < parts.length; i++) {
+                        if (parts[i].indexOf(Const.TAG_CLASS_SYM) < parts[i].indexOf(Const.TAG_ATTR_CLOSE_SYM))
+                            parts[i] = parts[i].replace(Const.TAG_CLASS_SYM, Const.TAG_CLASS_PLACEHOLDER_SYM);
+                    }
+
+                    // Reconstruct the tag
+                    tag = String.join(Const.TAG_ATTR_OPEN_SYM, parts);
+                }
+
+                parts = tag.split("\\" + Const.TAG_CLASS_SYM);
+                if (parts.length > 1) {
+                    // Check if id exists
+                    if (parts[0].contains(Const.TAG_ID_SYM)) {   // id attached to tag name, so separate it from tag name
+                        tag_class = parts[1];
+                        parts = parts[0].split(Const.TAG_ID_SYM);
+                        if (parts.length > 1) {
+                            opening_tag = parts[0] + " class=\"" + tag_class + "\"" + " id=\"" + parts[1] + "\"";
+                            closing_tag = parts[0];
+                        }
+                    } else if (parts[1].contains(Const.TAG_ID_SYM)) {  // id attached to class name, so separate it from class name
+                        closing_tag = parts[0];
+                        parts = parts[1].split(Const.TAG_ID_SYM);
+                        if (parts.length > 1) {
+                            opening_tag = closing_tag + " class=\"" + parts[0] + "\"" + " id=\"" + parts[1] + "\"";
+                        }
+                    } else {
+                        opening_tag = parts[0] + " class=\"" + parts[1] + "\"";
+                        closing_tag = parts[0];
+                    }
+                }
+
+                // testing
+                Log.d(Const.TAG, "nano - tagExpand, opening_tag: " + opening_tag + ", closing_tag: " + closing_tag);
+            }
+            else if (tag.contains(Const.TAG_ID_SYM)) {  // Only id, no class
+                parts = tag.split(Const.TAG_ID_SYM);
+                if (parts.length > 1) {
+                    opening_tag = parts[0] + " id=\"" + parts[1] + "\"";
+                    closing_tag = parts[0];
+                }
+            }
+
+            // Handle attributes
+            opening_tag = opening_tag.replaceAll("\\" + Const.TAG_ATTR_OPEN_SYM, Const.EMPTY_SYM). replaceAll("\\" + Const.TAG_ATTR_CLOSE_SYM,Const.NULL_SYM);
+            opening_tag = opening_tag.replace(Const.TAG_CLASS_PLACEHOLDER_SYM, Const.TAG_CLASS_SYM);
+            closing_tag = closing_tag.replaceAll("\\[.*?\\]", "");
+        }
+
+        pairs[0] = opening_tag;
+        pairs[1] = closing_tag;
+
+        return pairs;
+    }
+
+    // Tag Expand (Single pass implementation)
+    protected static String tagExpand(String str) {
+        String tag, opening_tag, opening_tag_temp, closing_tag;
+        String opening_right = "<", closing_right = "</", content;
+        String placeholder = Const.TAG_PLACEHOLDER_SYM;
+
+        StringBuilder cur;
+        String output = Const.NULL_SYM;
+
+        String[] parts, peers, pairs;
+        int repeat_factor, ptr;
+
+        // testing
+        Log.d(Const.TAG, "nano - tagExpand, str: " + str);
+
+        // Split by tag delimiters
+        String[] items = str.trim().split(Const.TAG_DELIM);
+        for (int i=0; i < items.length; i++) {
+            // Remove padding
+            items[i] = items[i].trim();
+
+            // testing
+            Log.d(Const.TAG, "nano - tagExpand, items[i]: " + items[i]);
+
+            // Reset
+            cur = new StringBuilder(Const.NULL_SYM);
+            ptr = 0;
+
+            // Extract content
+            if (items[i].startsWith(Const.TAG_CONTENT_OPEN_SYM) && (items[i].endsWith(Const.TAG_CONTENT_CLOSE_SYM))) {
+                content = items[i].substring(1, items[i].length()-1);
+                cur = new StringBuilder(content);
+                cur = cur.append(placeholder);
+            }
+            else {
+                // Build opening tag
+                if (i > 0) {
+                    opening_right = Const.INDENTATION + opening_right;
+                    closing_right = Const.INDENTATION + closing_right;
+                }
+
+                // Handle peers
+                peers = items[i].split(String.join("|", Const.TAG_PEER_UP_DELIM));
+                for (int j=0; j < peers.length; j++) {
+                    // testing
+                    Log.d(Const.TAG, "nano - tagExpand, items[i]: " + items[i] + ", ptr: " + ptr + ", char: " + items[i].charAt(ptr));
+
+                    // Climbing up check
+                    if ((ptr > 0) && (ptr < (items[i].length()-1)) && (Const.TAG_UP_SYM.equals(String.valueOf(items[i].charAt(ptr-1))))) {
+                        opening_right = opening_right.substring(Const.INDENTATION.length());
+                        closing_right = closing_right.substring(Const.INDENTATION.length());
+                    }
+
+                    // Handle multiplier
+                    if (peers[j].contains(Const.TAG_MULTI_SYM)) {
+                        parts = peers[j].split("\\" + Const.TAG_MULTI_SYM);
+                        tag = parts[0];
+                        repeat_factor = Integer.parseInt(parts[1]);
+
+                        // Make tag pairs
+                        pairs = makeTagPair(tag);
+                        opening_tag = pairs[0];
+                        closing_tag = pairs[1];
+                        content = pairs[2];
+
+                        for (int k=0; k < repeat_factor; k++) {
+                            // Handle number if available
+                            opening_tag_temp = opening_tag;  // Save a copy
+                            opening_tag = opening_tag.replaceAll("\\" + Const.TAG_NUM_SYM, Integer.toString(k+1));
+
+                            cur.append(Const.NEWLINE).append(opening_right).append(opening_tag).append(">").append(content).append(Const.NEWLINE).append(closing_right).append(closing_tag).append(">");
+
+                            opening_tag = opening_tag_temp;  // Restore
+                        }
+                    }
+                    else {
+                        tag = peers[j];
+
+                        // Make tag pairs
+                        pairs = makeTagPair(tag);
+                        opening_tag = pairs[0];
+                        closing_tag = pairs[1];
+                        content = pairs[2];
+
+                        cur.append(Const.NEWLINE).append(opening_right).append(opening_tag).append(">").append(content).append(Const.NEWLINE).append(closing_right).append(closing_tag).append(">");
+                    }
+
+                    // Increment read pointer
+                    ptr += peers[j].length()+1;
+                }
+            }
+
+            // Update output
+            if (output.equals(Const.NULL_SYM)) {
+                output = cur.toString();
+            } else {
+                output = output.replace(placeholder, cur.toString());
+            }
+
+            // testing
+            Log.d(Const.TAG, "nano - tagExpand, output: " + output);
+        }
+
+        // Clean up
+        output = output.replace(placeholder, Const.NULL_SYM);
+
+        return output;
+    }
+
+    // Evaluate JavaScript
+    protected static void cliEvalJS(Context context, AppCompatActivity activity, View view, EditText text, String code, int timeout, boolean raw) {
+        Thread t = new Thread() {
+            public void run() {
+                try {
+                    if (mJSSandbox == null)
+                        mJSSandbox = JavaScriptSandbox.createConnectedInstanceAsync(context);
+
+                    JavaScriptIsolate isolate = mJSSandbox.get().createIsolate();
+                    String str, snippet;
+                    Snackbar snackbar;
+
+                    // Prepare template only if raw mode is false
+                    if (raw)
+                        snippet = code;
+                    else
+                        snippet = Const.CLI_EVAL_JS_TEMPLATE.replace(Const.PARAMETER_SYM, code);
+
+                    try {
+                        ListenableFuture<String> result = isolate.evaluateJavaScriptAsync(snippet);
+                        str = result.get(timeout, TimeUnit.SECONDS);
+
+                        // Sanity check
+                        if ((str == null) || (str.trim().isEmpty())) {
+                            str = Const.EQUAL_SYM + Const.UNDEF_SYM;
+                        }
+                        else {
+                            str = Const.EQUAL_SYM + str;
+                        }
+                    }
+                    catch (Exception e) {
+                        str = e.getMessage();
+                        e.printStackTrace();
+                    }
+
+                    // Clean up
+                    mJSSandbox.get().close();
+                    mJSSandbox = null;
+
+                    snackbar = makePasteSnackbar(activity, view, text, str);
+                    anchorSnackbar(snackbar, R.id.fragment_content);
+                    snackbar.show();
+                }
+                catch (Exception e) {
+                    e.printStackTrace();
+                }
+            }
+        };
+        t.start();
     }
 
     // Extract head data
@@ -905,6 +1251,25 @@ public class Utils {
         }
     }
 
+    // Stringtify an intent
+    protected static String intentToStr(Intent intent) {
+        StringBuilder sb = new StringBuilder();
+        String str;
+
+        Bundle extras = intent.getExtras();
+        if (extras != null) {
+            for (String key : extras.keySet()) {
+                str = extras.get(key).toString();
+                if (!sb.toString().contains(str)) {
+                    sb.append(str);
+                    sb.append(Const.SPACE_CHAR);
+                }
+            }
+        }
+
+        return sb.toString();
+    }
+
     ///////////////////
     // System Settings
     ///////////////////
@@ -1012,7 +1377,7 @@ public class Utils {
 
     // Check whether to use file name as note title
     protected static boolean fileNameAsTitle(Context context) {
-        final SharedPreferences shared_preferences = PreferenceManager.getDefaultSharedPreferences(context);
+        final SharedPreferences shared_preferences = context.getSharedPreferences(Const.PACKAGE + "_preferences", Context.MODE_PRIVATE);
 
         // Retrieve preference values
         String local_repo_path = shared_preferences.getString(Const.PREF_LOCAL_REPO_PATH, "");
@@ -1025,7 +1390,7 @@ public class Utils {
 
     // Get note title template
     protected static String getNewNoteTitleTemplate(Context context) {
-        final SharedPreferences shared_preferences = PreferenceManager.getDefaultSharedPreferences(context);
+        final SharedPreferences shared_preferences = context.getSharedPreferences(Const.PACKAGE + "_preferences", Context.MODE_PRIVATE);
 
         // Retrieve preference values
         String template = shared_preferences.getString(Const.PREF_NEW_NOTE_TITLE_TEMPLATE, Const.NEW_NOTE_TITLE_TEMPLATE);
@@ -1046,7 +1411,7 @@ public class Utils {
 
     // Make next file name
     protected static String makeNextFileName(Context context, String path) {
-        final SharedPreferences shared_preferences = PreferenceManager.getDefaultSharedPreferences(context);
+        final SharedPreferences shared_preferences = context.getSharedPreferences(Const.PACKAGE + "_preferences", Context.MODE_PRIVATE);
 
         // Retrieve preference values
         String file_type = shared_preferences.getString(Const.PREF_NEW_NOTE_FILE_TYPE, Const.NEW_NOTE_FILE_TYPE);
@@ -1220,7 +1585,7 @@ public class Utils {
 
     // Write to local repo file
     protected static void writeLocalRepoFile(Context context, String title, String content) {
-        final SharedPreferences shared_preferences = PreferenceManager.getDefaultSharedPreferences(context);
+        final SharedPreferences shared_preferences = context.getSharedPreferences(Const.PACKAGE + "_preferences", Context.MODE_PRIVATE);
 
         // Retrieve preference values
         String local_repo_path = shared_preferences.getString(Const.PREF_LOCAL_REPO_PATH, "");
@@ -1250,7 +1615,7 @@ public class Utils {
 
     // Write to local repo file without adjusting title
     protected static void writeLocalRepoFileAndTitle(Context context, String title, String content) {
-        final SharedPreferences shared_preferences = PreferenceManager.getDefaultSharedPreferences(context);
+        final SharedPreferences shared_preferences = context.getSharedPreferences(Const.PACKAGE + "_preferences", Context.MODE_PRIVATE);
 
         // Retrieve preference values
         String local_repo_path = shared_preferences.getString(Const.PREF_LOCAL_REPO_PATH, "");
@@ -1276,7 +1641,7 @@ public class Utils {
 
     // Write to local repo file
     protected static void writeLocalRepoFile(Context context, String path, String title, String content) {
-        final SharedPreferences shared_preferences = PreferenceManager.getDefaultSharedPreferences(context);
+        final SharedPreferences shared_preferences = context.getSharedPreferences(Const.PACKAGE + "_preferences", Context.MODE_PRIVATE);
 
         // Retrieve preference values
         String local_repo_path = shared_preferences.getString(Const.PREF_LOCAL_REPO_PATH, "");
@@ -1311,7 +1676,7 @@ public class Utils {
 
     // Append to local repo file
     protected static void appendLocalRepoFile(Context context, String title, String content, long maxSize) {
-        final SharedPreferences shared_preferences = PreferenceManager.getDefaultSharedPreferences(context);
+        final SharedPreferences shared_preferences = context.getSharedPreferences(Const.PACKAGE + "_preferences", Context.MODE_PRIVATE);
 
         // Retrieve preference values
         String local_repo_path = shared_preferences.getString(Const.PREF_LOCAL_REPO_PATH, "");
@@ -1347,7 +1712,7 @@ public class Utils {
 
     // Append to local repo file
     protected static void appendLocalRepoFile(Context context, String path, String title, String content, long maxSize) {
-        final SharedPreferences shared_preferences = PreferenceManager.getDefaultSharedPreferences(context);
+        final SharedPreferences shared_preferences = context.getSharedPreferences(Const.PACKAGE + "_preferences", Context.MODE_PRIVATE);
 
         // Retrieve preference values
         String local_repo_path = shared_preferences.getString(Const.PREF_LOCAL_REPO_PATH, "");
@@ -1488,7 +1853,7 @@ public class Utils {
 
     // Write to local repo file
     protected static void deleteLocalRepoFile(Context context, String title) {
-        final SharedPreferences shared_preferences = PreferenceManager.getDefaultSharedPreferences(context);
+        final SharedPreferences shared_preferences = context.getSharedPreferences(Const.PACKAGE + "_preferences", Context.MODE_PRIVATE);
 
         // Retrieve preference values
         String local_repo_path = shared_preferences.getString(Const.PREF_LOCAL_REPO_PATH, "");
@@ -2060,26 +2425,61 @@ public class Utils {
     }
 
     // Read from SAF file
+    // Read from SAF file
     protected static String readFromSAFFile(Context context, DocumentFile src) {
+        ParcelFileDescriptor fd = null;
+        FileChannel channel = null;
+        StringBuilder sb = new StringBuilder(); // Using StringBuilder for efficiency
+
         try {
-            InputStream in = context.getContentResolver().openInputStream(src.getUri());
-            BufferedReader reader = new BufferedReader(new InputStreamReader(in));
-            StringBuilder sb = new StringBuilder();
-            String line;
+            // 1. Get the ParcelFileDescriptor (file descriptor wrapper) from the Uri.
+            fd = context.getContentResolver().openFileDescriptor(src.getUri(), "r");
 
-            while ((line = reader.readLine()) != null) {
-                sb.append(line);
-                sb.append(Const.NEWLINE);
+            if (fd != null) {
+                FileInputStream in = new FileInputStream(fd.getFileDescriptor());
+                channel = in.getChannel();
+
+                // 2. Define a buffer size for reading in chunks (e.g., 4KB)
+                ByteBuffer buffer = ByteBuffer.allocateDirect(Const.BUFFER_SIZE);
+
+                int num_read;
+
+                // 3. Loop to read data in chunks until the end of the file (-1)
+                while ((num_read = channel.read(buffer)) != -1) {
+                    // Prepare the buffer for reading (set limit, reset position)
+                    buffer.flip();
+
+                    // 4. Decode the bytes read into a String and append to StringBuilder
+                    // Create a temporary byte array for the read data
+                    byte[] data = new byte[num_read];
+                    buffer.get(data);
+
+                    // Decode bytes using a specific charset (e.g., UTF-8)
+                    String chunk = new String(data, StandardCharsets.UTF_8);
+                    sb.append(chunk);
+
+                    // Clear the buffer to prepare for the next read
+                    buffer.clear();
+                }
             }
-
-            in.close();
-
-            return sb.toString();
+        } catch (Exception e) {
+            Log.e(Const.TAG, Objects.requireNonNull(e.getMessage()));
+        } finally {
+            // 5. Close the resources
+            try {
+                if (channel != null) {
+                    channel.close();
+                }
+                if (fd != null) {
+                    fd.close();
+                }
+            } catch (IOException e) {
+                Log.e(Const.TAG, Objects.requireNonNull(e.getMessage()));
+            }
         }
-        catch (Exception e) {
-            Log.e(Const.TAG, e.getMessage());
-            return Const.NULL_SYM;
-        }
+
+        // 6. Return file content
+        return sb.toString();
     }
 
     // Export to SAF file
@@ -2485,6 +2885,59 @@ public class Utils {
         }
 
         return status;
+    }
+
+    // List files
+    protected static HashSet<String> listFileNames(Context context, Uri uri) {
+        final ContentResolver resolver = context.getContentResolver();
+        final Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(uri, DocumentsContract.getDocumentId(uri));
+        final HashSet<String> results = new HashSet<>();
+        Cursor cursor = null;
+        String file_name;
+
+        try {
+            cursor = resolver.query(childrenUri, new String[] {
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME
+            }, null, null, null);
+
+            while (cursor.moveToNext()) {
+                file_name = new String(cursor.getString(1));
+                results.add(file_name);
+            }
+        } catch (Exception e) {
+            Log.d(Const.TAG, "nano - listFileNames, failed query: " + e);
+        }
+
+        return results;
+    }
+
+    // List file info
+    protected static HashSet<HashMap> listFileInfo(Context context, Uri uri) {
+        final ContentResolver resolver = context.getContentResolver();
+        final Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(uri, DocumentsContract.getDocumentId(uri));
+        final HashSet<HashMap> results = new HashSet<>();
+        Cursor cursor;
+
+        try {
+            cursor = resolver.query(childrenUri, new String[] {
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED
+            }, null, null, null);
+
+            while (cursor.moveToNext()) {
+                HashMap<String, String> info = new HashMap<>();
+                info.put("id", cursor.getString(0));
+                info.put("name", cursor.getString(1));
+                info.put("last_modified", cursor.getString(2));
+                results.add(info);
+            }
+        } catch (Exception e) {
+            Log.d(Const.TAG, "nano - listFileInfo, failed query: " + e);
+        }
+
+        return results;
     }
 
     // Get clipboard text
@@ -3053,15 +3506,17 @@ public class Utils {
     }
 
     // Write to Uri
-    protected static void writeContentToUri(Context context, Uri uri, String content) {
+    protected static boolean writeContentToUri(Context context, Uri uri, String content) {
         try {
             OutputStream out = context.getContentResolver().openOutputStream(uri);
             OutputStreamWriter writer = new OutputStreamWriter(out);
             writer.write(content);
             writer.close();
+            return true;
         }
         catch (Exception e) {
             e.printStackTrace();
+            return false;
         }
     }
 
@@ -3165,12 +3620,54 @@ public class Utils {
         return -1;
     }
 
+    // Check landscape mode
+    protected static boolean isLandscapeMode(Context context) {
+        return (context.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE);
+    }
+
+    // Check portrait mode
+    protected static boolean isPortraitMode(Context context) {
+        return (context.getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT);
+    }
+
     // Check multi window mode
     protected static boolean checkMultiWindowMode(AppCompatActivity activity) {
         if (Build.VERSION.SDK_INT >= 24)
             return activity.isInMultiWindowMode();
         else
             return false;
+    }
+
+    // Check popup window mode
+    protected static boolean checkPopupWindowMode(AppCompatActivity activity) {
+        DisplayMetrics metrics = new DisplayMetrics();
+        activity.getWindowManager().getDefaultDisplay().getMetrics(metrics);
+
+        int width = metrics.widthPixels;
+        int height = metrics.heightPixels;
+
+        Point screenSize = new Point();
+        activity.getWindowManager().getDefaultDisplay().getRealSize(screenSize);
+
+        return (width < screenSize.x && height < screenSize.y) && (checkMultiWindowMode(activity));
+    }
+
+    // Get system fonts
+    protected static Map<String, Typeface> getSSystemFontMap() {
+        Map<String, Typeface> font_map = null;
+        try {
+            //Typeface typeface = Typeface.class.newInstance();
+            Typeface typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL);
+            Field field = Typeface.class.getDeclaredField("sSystemFontMap");
+            field.setAccessible(true);
+            font_map = (Map<String, Typeface>) field.get(typeface);
+            for (Map.Entry<String, Typeface> font : font_map.entrySet()) {
+                Log.d(Const.TAG, "nano - getSSystemFontMap: " + font.getKey() + ", " + font.getValue() + "\n");
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        return font_map;
     }
 
     // More readable criteria
@@ -3263,6 +3760,14 @@ public class Utils {
         }
         else if (criteria.startsWith(Const.INQUERY)) {
             criteria = criteria.substring(Const.INQUERY.length());
+            String[] parts = criteria.split(",");
+            if (parts.length > 1)
+                criteria = parts[1];
+            else
+                criteria = parts[0];
+        }
+        else if (criteria.startsWith(Const.SCOPEQUERY)) {
+            criteria = criteria.substring(Const.SCOPEQUERY.length());
             String[] parts = criteria.split(",");
             if (parts.length > 1)
                 criteria = parts[1];
@@ -3493,6 +3998,28 @@ public class Utils {
         }
     }
 
+    // Set status bar color
+    protected static void setStatusBarColor(Window window, int color) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) { // Android 15+
+            window.getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
+                // Get insets for the status bar
+                android.graphics.Insets statusBarInsets = insets.getInsets(WindowInsets.Type.statusBars());
+
+                // Set the background color
+                view.setBackgroundColor(color);
+
+                // Add top padding so content doesn’t overlap the status bar
+                view.setPadding(0, 0, 0, 0);
+
+                // Return the same insets object (no consumption)
+                return insets;
+            });
+        } else {
+            // For Android 14 and below
+            window.setStatusBarColor(color);
+        }
+    }
+
     ///////////////////
     // Synchronization
     //////////////////
@@ -3555,6 +4082,13 @@ public class Utils {
         }
     }
 
+    // Detect Samsung devices
+    protected static boolean isOneUIInstalled(Context context) {
+        PackageManager pm = context.getPackageManager();
+        return pm.hasSystemFeature("com.samsung.feature.samsung_experience_mobile") ||
+                pm.hasSystemFeature("com.samsung.feature.samsung_experience_mobile_lite");
+    }
+
     // Set light level
     protected static void setLightLevel(float lightLevel) {
         mLightLevel = lightLevel;
@@ -3578,13 +4112,19 @@ public class Utils {
             if (light_level > Const.LIGHT_LEVEL_THRESHOLD_OFFICE)
                 color = ContextCompat.getColor(context, R.color.white_daylight);
 
-            else if ((light_level > Const.LIGHT_LEVEL_THRESHOLD_LIVING_ROOM) && (light_level <= Const.LIGHT_LEVEL_THRESHOLD_OFFICE))
+            else if (light_level > Const.LIGHT_LEVEL_THRESHOLD_COFFEE_SHOP)
                 color = ContextCompat.getColor(context, R.color.white_office);
 
-            else if ((light_level > Const.LIGHT_LEVEL_THRESHOLD_STARLIGHT) && (light_level <= Const.LIGHT_LEVEL_THRESHOLD_LIVING_ROOM))
+            else if (light_level > Const.LIGHT_LEVEL_THRESHOLD_LIVING_ROOM)
+                color = ContextCompat.getColor(context, R.color.white_coffee_shop);
+
+            else if (light_level > Const.LIGHT_LEVEL_THRESHOLD_CANDLE)
                 color = ContextCompat.getColor(context, R.color.white_living_room);
 
-            else if (light_level <= Const.LIGHT_LEVEL_THRESHOLD_STARLIGHT)
+            else if (light_level > Const.LIGHT_LEVEL_THRESHOLD_STARLIGHT)
+                color = ContextCompat.getColor(context, R.color.white_candle);
+
+            else
                 color = ContextCompat.getColor(context, R.color.white_starlight);
         }
 
@@ -3771,6 +4311,9 @@ public class Utils {
         if (criteria.startsWith(Const.INQUERY))
             return true;
 
+        if (criteria.startsWith(Const.SCOPEQUERY))
+            return true;
+
         if (criteria.length() == 1)
             return false;
 
@@ -3898,6 +4441,11 @@ public class Utils {
                 return x;
             }
         }.parse();
+    }
+
+    // Check math expression
+    protected static boolean isMathExpression(String str) {
+        return str.matches("[0-9+\\-*/%^().\\s]+");
     }
 
     /////////////////

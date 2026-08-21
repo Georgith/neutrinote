@@ -27,6 +27,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.Looper;
 import android.preference.PreferenceManager;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
@@ -47,6 +48,7 @@ import android.text.style.BackgroundColorSpan;
 import android.text.util.Linkify;
 import android.util.Base64;
 import android.util.Log;
+import android.util.Patterns;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -55,8 +57,11 @@ import android.view.Menu;
 import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewTreeObserver;
+import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.Animation;
@@ -74,7 +79,9 @@ import android.widget.AutoCompleteTextView;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.Magnifier;
 import android.widget.NumberPicker;
 import android.widget.ProgressBar;
 import android.widget.RelativeLayout;
@@ -82,6 +89,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.Keep;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.PopupMenu;
 import androidx.appcompat.widget.SwitchCompat;
@@ -91,6 +101,7 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.view.GestureDetectorCompat;
+import androidx.core.view.WindowCompat;
 import androidx.documentfile.provider.DocumentFile;
 import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
@@ -102,6 +113,7 @@ import com.android.volley.VolleyError;
 import com.android.volley.toolbox.JsonObjectRequest;
 import com.android.volley.toolbox.StringRequest;
 import com.android.volley.toolbox.Volley;
+import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
@@ -120,7 +132,9 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.UnsupportedEncodingException;
 import java.text.DateFormat;
+import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -132,6 +146,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -141,11 +156,13 @@ import static com.appmindlab.nano.Utils.makeFileName;
 /**
  * Created by saelim on 6/24/2015.
  */
+@Keep
 public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMenuItemClickListener, MarkdownSymbolFragment.OnMarkdownSymbolSelectedListener, EditToolFragment.OnEditToolFragmentSelectedListener, LocalFindFragment.OnLocalFindSelectedListener, LocalReplaceFragment.OnLocalReplaceSelectedListener {
 
     // Linear layout
     private LinearLayout mEditor;
     private CoordinatorLayout mEditorCompact;
+    private AppBarLayout mAppBar;
 
     // Immersive mode
     private View mDecorView;
@@ -172,14 +189,14 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
 
     // Content
     private EditText mTitle, mContent, mCurrentEditText;
-    private String mTitleSaved, mContentSaved, mTitleAtOpen, mContentAtOpen;
+    private String mTitleSaved, mContentSaved, mTitleAtOpen, mContentAtOpen, mContentCurrent;
     private long mPosAtOpen, mPosAtClear = -1;
     private RelativeLayout mTitleBar;
     private boolean mTitleBarVisible = true;
     private boolean mToolBarVisible = true;
     private boolean mEditToolFragmentVisible = true;
     private int mStar;
-    private Date mCreated, mModified, mAccessed;
+    private Date mCreated, mModified, mModifiedAtOpen, mAccessed;
     private String mMetadata = "";
     private ScrollView mScrollView;
     private WebView mMarkdownView;
@@ -191,11 +208,18 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
     private long mAnchorPos = -1;
     private boolean mChanged = false;
     private Uri mUri;
+    // Magnifier
+    private Magnifier mMarkdownMagnifier;
+    private float[] mMarkdownMagnifierCoord = new float[2];
 
     // Status bar
     private TextView mStatusBar;
     private GestureDetectorCompat mEditStatusGestureDetector, mEditContentGestureDetector;
     private List<String> mStatusQ = new ArrayList<String>();
+    private boolean mStatusBarBusy = false;
+
+    // Content
+    private ScaleGestureDetector mScaleDetector;
 
     // Snack bar
     private View.OnClickListener mSnackbarOnClickListener;
@@ -223,12 +247,15 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
     private boolean mLux, mOled;
     private String mFontFamily = Const.DEFAULT_FONT_FAMILY, mFontSize = Const.DEFAULT_FONT_SIZE, mMargin = Const.DEFAULT_MARGIN;
     private String mFontSizeList = Const.DEFAULT_FONT_SIZE_LIST;
+    private boolean mFontScaled = false;
     private String mMarginList = Const.DEFAULT_MARGIN_LIST;
     private String mMathUrl;
     private boolean mParsePython;
     private boolean mParseVue;
     private boolean mParseAlpine;
     private boolean mParseMermaid;
+
+    private boolean mParseTypograms;
     private boolean mAutoSave;
     private boolean mCopyAttachmentsToRepo;
     private SharedPreferences.OnSharedPreferenceChangeListener mListener;
@@ -266,8 +293,10 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
     private ArrayList<HitParcelable> mHits = new ArrayList<HitParcelable>();
     private int mHitIdx = -1;
     private long mCurPos = -1, mNextPos = 0;
+    private Toast mHitMsg;
 
     // Auto save
+    private int mAutoSaveInterval = Const.AUTO_SAVE_INTERVAL;
     private Handler mAutoSaveHandler = null;
     private Runnable mAutoSaveRunnable = null;
     private boolean mAutoSaveSafe = true;
@@ -276,8 +305,9 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
     private boolean mLocationAware = false;
 
     // Snapshots
-    private LinkedList mUndo, mRedo;
+    private ArrayDeque<Snapshot> mUndo, mRedo;
     private boolean mSnapshotSafe = true;
+    private int mSnapshotDeltaLen = 0;
 
     // Animation
     private Animation mFadeIn, mFadeOut, mSlideUp, mSlideDown, mPushDownIn, mPushUpIn, mPushLeftIn, mPushLeftOut, mPushRightIn, mPushRightOut, mZoomIn, mBounce, mRotateCenter;
@@ -297,6 +327,11 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
     // Get content
     protected EditText getContent() {
         return mContent;
+    }
+
+    // Get current position
+    protected int getContentPos() {
+        return mContent.getSelectionStart();
     }
 
     // Get theme
@@ -385,6 +420,9 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         // Setup shared content
         setupSharedContent();
 
+        // Setup back pressed callback
+        setupBackPressedCallback();
+
         // Apply hacks
         applyHacks();
     }
@@ -408,8 +446,21 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             mAutoSaveHandler = null;
         }
 
+        // Remember scaled font size
+        if (mFontScaled) {
+            mSharedPreferencesEditor.putString(Const.PREF_FONT_SIZE, mFontSize);
+            mSharedPreferencesEditor.commit();
+        }
+
         // Reset auto theme application state
         mAutoThemeApplied = false;
+
+        // Stop light sensor
+        if (mLux) {
+            if (mSensorManager != null && mLightSensor != null) {
+                mSensorManager.unregisterListener(mLightSensorEventListener, mLightSensor);
+            }
+        }
     }
 
     @Override
@@ -475,6 +526,10 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         // Resume change detection
         toggleChanges();
 
+        // Resume snapshot
+        mSnapshotSafe = true;
+        mSnapshotDeltaLen = 0;
+
         // Setup autosave
         setupAutoSave();
 
@@ -486,11 +541,29 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             // Deactivate clipboard monitor
             mClipboardMonitor = false;
         }
+
+        // Restart light sensor
+        if (mLux) {
+            if (mLightSensor != null) {
+                mSensorManager.registerListener(
+                        mLightSensorEventListener,
+                        mLightSensor,
+                        SensorManager.SENSOR_DELAY_NORMAL);
+            }
+        }
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
+
+        // Last ditch to save changes if auto save is on
+        if (mChanged) {
+            if (mAutoSave) {
+                if (mAutoSaveSafe)    // Safe to save
+                    doSave(false, false);
+            }
+        }
 
         // Stop auto save
         if (mAutoSaveHandler != null) {
@@ -504,6 +577,30 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
     }
 
     @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        Log.d(Const.TAG, "nano - onConfigurationChanged");
+
+        super.onConfigurationChanged(newConfig);
+
+        //////////////////////////////////////////////////////////////////////////////////////////
+        // A workaround to hide the side effects of Samsung custom font on toolbars in Android 16
+        // by reloading the button fonts
+        // Note: No reliable way to directly detected Samsung custom fonts
+        //////////////////////////////////////////////////////////////////////////////////////////
+
+        // Check if the app is currently in multi-window mode
+        if ((Utils.checkMultiWindowMode(this) || Utils.checkPopupWindowMode(this)) && (!mMarkdownMode)) {
+            // Check Android version
+            if (android.os.Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                // Check Samsung device
+                if (Utils.isOneUIInstalled(getApplicationContext()))
+                    // Reload button fonts
+                    FontCache.getFromAsset(getApplicationContext(), "iconfonts.ttf");
+            }
+        }
+    }
+
+    @Override
     public void onSaveInstanceState(Bundle savedInstanceState) {
         Log.d(Const.TAG, "nano - onSaveInstanceState");
 
@@ -512,12 +609,28 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             super.onSaveInstanceState(savedInstanceState);
 
             // Auto save if so needed
-            if ((mChanged) && (mAutoSave) && (mAutoSaveSafe))
-                doSave(false, false);
+            if ((mChanged) && (mAutoSave)) {
+                if (mAutoSaveSafe) {
+                    doSave(false, false);
+                }
+                else {   // When condition to save is uncertain, keep a copy in trash can
+                    if (mBackupUri != null) {
+                        doSaveSession();
+                    }
+                }
+            }
         }
         else if (mChanged) {    // Otherwise save any changes (the state that we most care)
-            if ((mAutoSave) && (mAutoSaveSafe))
-                doSave(false, false);
+            if (mAutoSave) {
+                if (mAutoSaveSafe) {
+                    doSave(false, false);
+                }
+                else {    // When condition to save is uncertain, keep a copy in trash can
+                    if (mBackupUri != null) {
+                        doSaveSession();
+                    }
+                }
+            }
             else
                 handleSave();
         }
@@ -765,6 +878,63 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         }
     }
 
+    // Insert attachment link
+    protected void insertAttachmentLink(Uri uri, String label) {
+        try {
+            String link, file_name, path;
+            InputStream in;
+            DocumentFile file;
+
+            // Convert uri to path
+            path = Utils.uri2Path(getApplicationContext(), uri);
+
+            // Add to repo
+            if (!path.startsWith(mLocalRepoPath + "/")) {
+                // Obtain input stream
+                in = getContentResolver().openInputStream(uri);
+
+                // Get file name
+                file = DocumentFile.fromSingleUri(getApplicationContext(), uri);
+                file_name = file.getName();
+
+                // Validate the name for cloud sync
+                if (!Utils.validateTitle(file_name)) {
+                    Snackbar snackbar = Snackbar.make(getCoordinatorLayout(), getResources().getString(R.string.error_invalid_title), Snackbar.LENGTH_SHORT);
+                    Utils.anchorSnackbar(snackbar, R.id.fragment_content);
+                    snackbar.show();
+                    return;
+                }
+
+                // Write to file
+                if (Utils.writeFile(this, in, mLocalRepoPath + "/" + Const.ATTACHMENT_PATH + "/", file_name))
+                    path = Const.ATTACHMENT_PATH + "/" + file_name;
+
+                // Update mirror if applicable
+                if (hasMirror()) {
+                    updateMirror(Const.ATTACHMENT_PATH, file_name);
+                }
+            }
+
+            // Uri-encode the last portion of the path
+            path = Utils.encodePathFileName(path);
+
+            // Build the link
+            if (path.length() > 0) {
+                link = "[" + label + "](" + path + ")" + Const.NEWLINE + Const.NEWLINE;
+                Utils.insert(mContent, link);
+            } else {
+                Snackbar snackbar = Snackbar.make(getCoordinatorLayout(), getResources().getString(R.string.error_invalid_local_storage_path), Snackbar.LENGTH_LONG).setAction(getResources().getString(R.string.snack_bar_button_done), mSnackbarOnClickListener);
+                Utils.anchorSnackbar(snackbar, R.id.fragment_content);
+                snackbar.show();
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            Snackbar snackbar = Snackbar.make(getCoordinatorLayout(), getResources().getString(R.string.error_unexpected), Snackbar.LENGTH_LONG).setAction(getResources().getString(R.string.snack_bar_button_done), mSnackbarOnClickListener);
+            Utils.anchorSnackbar(snackbar, R.id.fragment_content);
+            snackbar.show();
+        }
+    }
+
     // Process activity result
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
@@ -828,6 +998,14 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                 Utils.anchorSnackbar(snackbar, R.id.fragment_content);
                 snackbar.show();
             }
+        } else if (requestCode == Const.REQUEST_CODE_ATTACH_FILE && resultCode == RESULT_OK) {
+            Uri uri;
+            String label = Utils.getCurrentSelection(mContent);
+
+            if (data != null) {
+                uri = data.getData();
+                insertAttachmentLink(uri, label);
+            }
         } else {
             // Barcode scanner (default)
             IntentResult result = IntentIntegrator.parseActivityResult(requestCode, resultCode, data);
@@ -889,12 +1067,14 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
     }
 
     // Setup status bar
+    @SuppressLint("ClickableViewAccessibility")
     protected void setupStatusBar() {
         mStatusBar = findViewById(R.id.status_bar);
 
         // Set gesture detector
         mEditStatusGestureDetector = new GestureDetectorCompat(this, new EditStatusGestureListener());
         mStatusBar.setOnTouchListener(new View.OnTouchListener() {
+            @SuppressLint("ClickableViewAccessibility")
             @Override
             public boolean onTouch(View view, MotionEvent motionEvent) {
                 mEditStatusGestureDetector.onTouchEvent(motionEvent);
@@ -1052,7 +1232,8 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                 closeAllFragments();
 
                 // Hack: avoid getting focus
-                mTitle.requestFocus();
+                if (!Utils.checkMultiWindowMode(this))
+                    mTitle.requestFocus();
             } catch (Exception e) {
                 e.printStackTrace();
             }
@@ -1078,11 +1259,11 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
     }
 
     // Setup view
-    protected void setupView(Bundle savedInstanceState) {
+    protected synchronized void setupView(Bundle savedInstanceState) {
         // Show hide tool bar
         // Three cases:
         // I. If auto save is on and it is safe to do so, free to switch toolbar view.
-        // II. If auto save is not or it is not safe to do so, plus already in compact toolbar view, retain compact toolbar view.
+        // II. If auto save is not on or it is not safe to do so, plus already in compact toolbar view, retain compact toolbar view.
         // III. Non-compact toolbar is the default.
         boolean allowToolBarSwitch = mAutoSave;
         boolean fromCompactToolBar = false;
@@ -1094,24 +1275,46 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         }
 
         // Alter state
-        if ((getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) && ((allowToolBarSwitch) || (fromCompactToolBar)))
+        if ((Utils.isLandscapeMode(this) || (Utils.checkPopupWindowMode(this))) && ((allowToolBarSwitch) || (fromCompactToolBar)))
             mCompactToolBar = true;
-        else if ((getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT) && (!allowToolBarSwitch) && (fromCompactToolBar))
+        else if (Utils.isPortraitMode(this) && (!allowToolBarSwitch) && (fromCompactToolBar))
             mCompactToolBar = true;
-
-        // Persist state change
-        if (savedInstanceState != null) {
-            savedInstanceState.putBoolean(Const.STATE_COMPACT_TOOLBAR, mCompactToolBar);
-        }
 
         // Render
         if (mCompactToolBar)
             setContentView(R.layout.activity_display_dbentry_compact);
         else
             setContentView(R.layout.activity_display_dbentry);
+
+        // Persist state change
+        if ((savedInstanceState != null) && (fromCompactToolBar != mCompactToolBar)) {
+            savedInstanceState.putBoolean(Const.STATE_COMPACT_TOOLBAR, mCompactToolBar);
+        }
+    }
+
+    // Setup back pressed callback
+    protected void setupBackPressedCallback() {
+        // Back press callback
+        OnBackPressedCallback back_press_callback = new OnBackPressedCallback(true /* enabled by default */) {
+            @Override
+            public void handleOnBackPressed() {
+                // Handle the back button event
+
+                // Close the top fragment if more than 1 fragment active
+                if ((getSupportFragmentManager().getBackStackEntryCount() > 1)) {
+                    closeTopFragment();
+                    mContent.requestFocus();
+                    return;
+                }
+
+                handleHome();
+            }
+        };
+        this.getOnBackPressedDispatcher().addCallback(this, back_press_callback);
     }
 
     // Setup editor
+    @SuppressLint("ClickableViewAccessibility")
     protected void setupEditor() {
         // Get the message from the intent
         Intent intent = getIntent();
@@ -1119,8 +1322,10 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         mCriteria = intent.getStringExtra(Const.EXTRA_CRITERIA);
 
         // Setup editor
-        if (mCompactToolBar)
+        if (mCompactToolBar) {
             mEditorCompact = findViewById(R.id.editor);
+            mAppBar = findViewById(R.id.entry_appbar);
+        }
         else
             mEditor = findViewById(R.id.editor);
 
@@ -1133,52 +1338,6 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                 if (hasFocus) {
                     mCurrentEditText = mTitle;
                 }
-            }
-        });
-
-        mTitle.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-            @Override
-            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
-                // Handle done event
-                if (actionId == EditorInfo.IME_ACTION_DONE) {
-                    mContent.requestFocus();
-                }
-                return false;
-            }
-        });
-
-        mTitle.addTextChangedListener(new TextWatcher() {
-            public void afterTextChanged(Editable s) {
-                if (!mChanged) {
-                    mChanged = true;
-                    toggleChanges();
-
-                    // Reset Markdown render state
-                    setMarkdownRendered(false);
-                }
-
-                // Safe for undo
-                if (mSnapshotSafe)
-                    updateUndo();
-            }
-
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-            }
-
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-            }
-        });
-
-        mTitle.setOnTouchListener(new View.OnTouchListener() {
-            @Override
-            public boolean onTouch(View view, MotionEvent motionEvent) {
-                // Reset auto save timer
-                if (mAutoSaveHandler != null) {
-                    mAutoSaveHandler.removeCallbacks(mAutoSaveRunnable);
-                    mAutoSaveHandler.postDelayed(mAutoSaveRunnable, Const.AUTO_SAVE_BACKOFF * Const.ONE_SECOND);
-                }
-
-                return false;
             }
         });
 
@@ -1196,48 +1355,6 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             }
         });
 
-        mContent.addTextChangedListener(new TextWatcher() {
-            public void afterTextChanged(Editable s) {
-                if (!mChanged) {
-                    mChanged = true;
-                    toggleChanges();
-
-                    // Reset Markdown render state
-                    setMarkdownRendered(false);
-                }
-
-                // Safe for undo
-                if (mSnapshotSafe)
-                    updateUndo();
-            }
-
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-            }
-
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-            }
-        });
-
-        // Set gesture detector
-        mEditContentGestureDetector = new GestureDetectorCompat(this, new ContentGestureListener());
-        mContent.setOnTouchListener(new View.OnTouchListener() {
-            @Override
-            public boolean onTouch(View view, MotionEvent motionEvent) {
-                // Reset auto save timer
-                if (mAutoSaveHandler != null) {
-                    mAutoSaveHandler.removeCallbacks(mAutoSaveRunnable);
-                    mAutoSaveHandler.postDelayed(mAutoSaveRunnable, Const.AUTO_SAVE_BACKOFF * Const.ONE_SECOND);
-                }
-
-                // Show/hide tool bar
-                if ((!mShowToolBar) && (!mImmersiveMode)) {
-                    mEditContentGestureDetector.onTouchEvent(motionEvent);
-                }
-
-                return false;
-            }
-        });
-
         // Existing record
         if (mId > 0) {
             ArrayList<DBEntry> results = mDatasource.getRecordById(mId);
@@ -1248,6 +1365,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                 mMetadata = results.get(0).getMetadata();
                 mCreated = results.get(0).getCreated();
                 mModified = results.get(0).getModified();
+                mModifiedAtOpen = mModified;
                 mAccessed = results.get(0).getAccessed();
 
                 mTitle.setText(mTitleSaved);
@@ -1270,8 +1388,15 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
 
                 // Best effort
                 try {
-                    mContent.setSelection((int) pos);
-                    mContent.requestFocus();
+                    long final_pos = pos;
+                    mContent.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            // These will now run on the main thread after the text has been rendered
+                            mContent.setSelection((int) final_pos);
+                            mContent.requestFocus();
+                        }
+                    });
                 }
                 catch (Exception e) {
                     Log.d(Const.TAG, "nano - setupEditor: caught an exception");
@@ -1331,6 +1456,110 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             }
         }
 
+        // Set additional listeners
+        mTitle.addTextChangedListener(new TextWatcher() {
+            public void afterTextChanged(Editable s) {
+                if (!mChanged) {
+                    mChanged = true;
+                    toggleChanges();
+
+                    // Reset Markdown render state
+                    setMarkdownRendered(false);
+                }
+
+                // Safe for undo
+                if (mSnapshotSafe)
+                    updateUndo();
+            }
+
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+        });
+        mTitle.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                // Handle done event
+                if (actionId == EditorInfo.IME_ACTION_DONE) {
+                    mContent.requestFocus();
+                }
+                return false;
+            }
+        });
+        mTitle.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View view, MotionEvent motionEvent) {
+                // Reset auto save timer
+                if (mAutoSaveHandler != null) {
+                    mAutoSaveHandler.removeCallbacks(mAutoSaveRunnable);
+                    mAutoSaveHandler.postDelayed(mAutoSaveRunnable, Const.AUTO_SAVE_BACKOFF * Const.ONE_SECOND);
+                }
+
+                return false;
+            }
+        });
+        mContent.addTextChangedListener(new TextWatcher() {
+            public void afterTextChanged(Editable s) {
+                if (!mChanged) {
+                    mChanged = true;
+                    toggleChanges();
+
+                    // Reset Markdown render state
+                    setMarkdownRendered(false);
+                }
+
+                // Safe for undo
+                if (mSnapshotSafe)
+                    updateUndo();
+            }
+
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                try {
+                    // Rate limiting
+                    mSnapshotDeltaLen += Math.max(Math.abs(before), Math.abs(count));
+                    mSnapshotSafe = mSnapshotDeltaLen >= Const.SNAPSHOT_DELTA_THRESHOLD;
+                    if (mSnapshotSafe) {
+                        mContentCurrent = s.toString(); // No need to call getText() repeatedly
+                        mSnapshotDeltaLen = 0;  // Reset delta
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+            }
+        });
+        mContent.setOnTouchListener(new View.OnTouchListener() {
+            @SuppressLint("ClickableViewAccessibility")
+            @Override
+            public boolean onTouch(View view, MotionEvent motionEvent) {
+                // Reset auto save timer
+                if (mAutoSaveHandler != null) {
+                    mAutoSaveHandler.removeCallbacks(mAutoSaveRunnable);
+                    mAutoSaveHandler.postDelayed(mAutoSaveRunnable, Const.AUTO_SAVE_BACKOFF * Const.ONE_SECOND);
+                }
+
+                // Show/hide tool bar
+                if ((!mShowToolBar) && (!mImmersiveMode)) {
+                    mEditContentGestureDetector.onTouchEvent(motionEvent);
+                }
+
+                // Pass event to scale detector
+                mScaleDetector.onTouchEvent(motionEvent);
+
+                return false;
+            }
+        });
+
+        // Set gesture detector
+        mEditContentGestureDetector = new GestureDetectorCompat(this, new ContentGestureListener());
+
+        // Set scale detector
+        mScaleDetector = new ScaleGestureDetector(getApplicationContext(), new ContentScaleGestureListener());
+
         // Initialize change detection
         mChanged = false;
         toggleChanges();
@@ -1366,8 +1595,8 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                 updateUndo();
 
             if ((content != null) && (content.length() > 0)) {
-                pos = content.length() + 2;
                 content = content + Const.NEWLINE + Const.NEWLINE + mSharedContent + Const.NEWLINE;
+                pos = content.length() - 1;
             }
             else
                 content = mSharedContent;
@@ -1376,8 +1605,11 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
 
             // Best effort
             try {
-                mContent.setSelection(pos);
-                mContent.requestFocus();
+                final int temp_pos = pos;
+                mContent.post(() -> {
+                    mContent.setSelection(temp_pos);
+                    mContent.requestFocus();
+                });
             }
             catch (Exception e) {
                 Log.d(Const.TAG, "nano - setupShareContent: caught an exception");
@@ -1481,7 +1713,11 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                         intent.setData(Uri.parse(url));
                     }
 
-                    view.getContext().startActivity(intent);
+                    try {
+                        view.getContext().startActivity(intent);
+                    } catch (android.content.ActivityNotFoundException e) {
+                        Toast.makeText(view.getContext(), R.string.error_no_app_to_open, Toast.LENGTH_SHORT).show();
+                    }
                     return true;
                 } else {
                     return false;
@@ -1516,21 +1752,67 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             }}
         );
 
-        // Show/hide toolbar
+        mMarkdownView.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                WebView.HitTestResult result = ((WebView) v).getHitTestResult();
+                if (result != null) {
+                    int type = result.getType();
+                    if (type == WebView.HitTestResult.SRC_ANCHOR_TYPE) {
+                        // This is a link or an image with a link
+                        String link = result.getExtra(); // The URL of the link
+
+                        // Copy the link
+                        mClipboard.setPrimaryClip(ClipData.newPlainText(Const.HTTPS_SYM, link));
+                        return true;
+                    }
+                }
+                // Return false to allow other long click listeners to fire
+                return false;
+            }
+        });
+
         mMarkdownView.setOnTouchListener(new View.OnTouchListener() {
+            @SuppressLint("ClickableViewAccessibility")
             @Override
             public boolean onTouch(View view, MotionEvent motionEvent) {
                 // Show/hide tool bar
                 if ((!mShowToolBar) && (!mImmersiveMode)) {
                     mEditContentGestureDetector.onTouchEvent(motionEvent);
                 }
+
+                // Handle magnifier events
+                if ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) && (Integer.parseInt(mFontSize) < 12)) {
+                    if (mMarkdownMagnifier == null) {
+                        mMarkdownMagnifier = new Magnifier.Builder(mMarkdownView).build();
+                        mMarkdownMagnifier.show(mMarkdownView.getWidth() / 2, mMarkdownView.getHeight() / 2);
+                    }
+
+                    switch (motionEvent.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN:
+                            // Fall through.
+                        case MotionEvent.ACTION_MOVE: {
+                            final int[] coord = new int[2];
+                            view.getLocationOnScreen(coord);
+                            mMarkdownMagnifier.show(motionEvent.getRawX() - coord[0],
+                                    motionEvent.getRawY() - coord[1]);
+                            break;
+                        }
+                        case MotionEvent.ACTION_CANCEL:
+                            // Fall through.
+                        case MotionEvent.ACTION_UP: {
+                            mMarkdownMagnifier.dismiss();
+                        }
+                    }
+                }
+
                 return false;
             }
         });
     }
 
     // Setup custom fonts
-    private synchronized void setupCustomFonts() {
+    private void setupCustomFonts() {
         Thread t = new Thread() {
             public void run() {
                 String fonts_file;
@@ -1546,6 +1828,10 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                     DBEntry entry = results.get(0);
                     String[] fonts = entry.getContent().split(Const.BLANK_LINE);
                     for (int i = 0; i < fonts.length; i++) {
+                        // Skip if commented out
+                        if (fonts[i].startsWith(Const.COMMENT_SYM))
+                            continue;
+
                         // Load parameters, each separated by a newline
                         String[] params = fonts[i].split(Const.NEWLINE);
 
@@ -1553,8 +1839,10 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                         if (params.length != 4) continue;
 
                         // Verify file existence
-                        File file = new File(mLocalRepoPath + "/" + Const.CUSTOM_FONTS_PATH + "/" + params[1]);
-                        if (!file.exists()) continue;
+                        if (!params[0].equals(Const.SYSTEM_FONT_NAME)) {
+                            File file = new File(mLocalRepoPath + "/" + Const.CUSTOM_FONTS_PATH + "/" + params[1]);
+                            if (!file.exists()) continue;
+                        }
 
                         // Save the configuration
                         mCustomFonts.put(params[0], new CustomFont(params[0], params[1], params[2], params[3]));
@@ -1567,7 +1855,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
     }
 
     // Setup snapshots
-    private synchronized void setupSnapshots() {
+    private void setupSnapshots() {
         Thread t = new Thread() {
             public void run() {
                 try {
@@ -1575,8 +1863,8 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                     if (Const.MAX_SNAPSHOTS == 0)
                         return;
 
-                    mUndo = new LinkedList();
-                    mRedo = new LinkedList();
+                    mUndo = new ArrayDeque<Snapshot>();
+                    mRedo = new ArrayDeque<Snapshot>();
 
                     // Save version 0
                     mUndo.add(new Snapshot(mContent.getText().toString(), (int) mContent.getSelectionStart()));
@@ -1612,8 +1900,14 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                             mSharedPreferencesEditor.commit();
                         }
                     }
+                    else if (light_level > Const.LIGHT_LEVEL_THRESHOLD_LIVING_ROOM) {
+                        if (!mTheme.equals(Const.DARK_THEME)) {
+                            mSharedPreferencesEditor.putString(Const.PREF_THEME, Const.DARK_THEME);
+                            mSharedPreferencesEditor.commit();
+                        }
+                    }
                     else {
-                        if (mTheme.equals(Const.DAY_THEME)) {
+                        if (!mTheme.equals(Const.NIGHT_THEME)) {
                             mSharedPreferencesEditor.putString(Const.PREF_THEME, Const.NIGHT_THEME);
                             mSharedPreferencesEditor.commit();
                         }
@@ -1628,35 +1922,32 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             public void onAccuracyChanged(Sensor sensor, int i) {
             }
         };
-
-        // Register event listener
-        if (mLightSensor != null){
-            mSensorManager.registerListener(
-                    mLightSensorEventListener,
-                    mLightSensor,
-                    SensorManager.SENSOR_DELAY_NORMAL);
-        }
     }
 
     // Update undo
-    private synchronized void updateUndo() {
+    private void updateUndo() {
         Thread t = new Thread() {
             public void run() {
                 try {
                     // Return if no undo allowed
                     if (Const.MAX_SNAPSHOTS == 0) return;
 
+                    // Best effort synchronization
+                    mSnapshotSafe = false;
+
                     // Recreate a snapshot list if needed
                     if (mUndo == null)
-                        mUndo = new LinkedList();
+                        mUndo = new ArrayDeque<Snapshot>();
 
                     // Truncate the set of snapshots
                     while (mUndo.size() > Const.MAX_SNAPSHOTS)
                         mUndo.removeFirst();
 
-                    mUndo.add(new Snapshot(mContent.getText().toString(), (int) mContent.getSelectionStart()));
+                    mUndo.add(new Snapshot(mContentCurrent, (int) mContent.getSelectionStart()));
                 } catch (Exception e) {
                     e.printStackTrace();
+                } finally {
+                    mSnapshotSafe = true;
                 }
             };
         };
@@ -1665,25 +1956,30 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
     }
 
     // Update redo
-    private synchronized void updateRedo() {
+    private void updateRedo() {
         Thread t = new Thread() {
             public void run() {
                 try {
                     // Return if no undo allowed
                     if (Const.MAX_SNAPSHOTS == 0) return;
 
+                    // Best effort synchronization
+                    mSnapshotSafe = false;
+
                     // Recreate a snapshot list if needed
                     if (mRedo == null)
-                        mRedo = new LinkedList();
+                        mRedo = new ArrayDeque<Snapshot>();
 
                     // Truncate the set of snapshots
                     while (mRedo.size() > Const.MAX_SNAPSHOTS)
                         mRedo.removeFirst();
 
                     // Add new snapshot
-                    mRedo.add(new Snapshot(mContent.getText().toString(), mContent.getSelectionStart()));
+                    mRedo.add(new Snapshot(mContentCurrent, mContent.getSelectionStart()));
                 } catch (Exception e) {
                     e.printStackTrace();
+                } finally {
+                    mSnapshotSafe = true;
                 }
             };
         };
@@ -1778,10 +2074,13 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         if (!mAutoSave)
             return;
 
-        mAutoSaveHandler = new Handler();
-        mAutoSaveRunnable = new Runnable() {
-            public void run() {
-                mAutoSaveHandler.postDelayed(mAutoSaveRunnable, Const.AUTO_SAVE_INTERVAL * Const.ONE_SECOND);
+        if (mAutoSaveInterval < 0)
+            return;
+
+        if (mAutoSaveHandler == null) {
+            mAutoSaveHandler = new Handler(Looper.getMainLooper());
+            mAutoSaveRunnable = () -> {
+                mAutoSaveHandler.postDelayed(mAutoSaveRunnable, mAutoSaveInterval * Const.ONE_SECOND);
 
                 /* Skip when a new record has not been given a title
                 if ((mId < 0) && (mTitle.getText().toString().length() == 0))
@@ -1791,9 +2090,9 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                 if ((mAutoSaveSafe) && (mChanged)) {
                     doSave(false, false);
                 }
-            }
-        };
-        mAutoSaveHandler.postDelayed(mAutoSaveRunnable, Const.AUTO_SAVE_INTERVAL * Const.ONE_SECOND);
+            };
+            mAutoSaveHandler.postDelayed(mAutoSaveRunnable, mAutoSaveInterval * Const.AUTO_SAVE_BACKOFF * Const.ONE_SECOND);
+        }
     }
 
     // Close top fragment
@@ -1841,7 +2140,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         shortcuts_file = Utils.makeFileName(this, Const.SHORTCUTS_FILE);
 
         List<DBEntry> results = mDatasource.getRecordByTitle(shortcuts_file);
-        DBEntry entry;
+        DBEntry entry = null;
         StringBuilder sb = new StringBuilder();
         String message = getResources().getString(R.string.dialog_show_shortcuts_not_found);
 
@@ -1861,6 +2160,17 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                 return;
             }
         });
+
+        // Allow jumping to the shortcut file
+        if ((mLabMode) && (entry != null)) {
+            final DBEntry temp_entry = entry;
+            builder.setNeutralButton(R.string.dialog_show_shortcuts_neutral, new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface dialog, int id) {
+                    doLaunchNote(shortcuts_file, temp_entry.getId());
+                    return;
+                }
+            });
+        }
 
         // Get the AlertDialog from create()
         AlertDialog dialog = builder.show();
@@ -1896,6 +2206,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
 
         final EditText expanded_str = (EditText) view.findViewById(R.id.input_str);
         expanded_str.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        expanded_str.setTextColor(ContextCompat.getColor(this, R.color.theme_control_activated));
         expanded_str.setSingleLine();
 
         final String shortcuts_file;
@@ -2229,8 +2540,12 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                     // 2. New pattern
                     params = expanded.split(Const.SHORTCUTS_PATTERN_DELIMITER);
                     params = Utils.cleanStringArray(params);
-                    if (params.length == 2)
+                    if (params.length == 2) {
+                        if (params[1].contains(Const.SPACE_ENTITY))
+                            params[1] = params[1].replaceAll(Const.SPACE_ENTITY, Const.EMPTY_SYM);
+
                         expanded = extra.replaceAll(params[0], params[1]).trim();
+                    }
                     else
                         expanded = null;
                 }
@@ -2253,6 +2568,38 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                         items = extra.split(expanded);
                         expanded = TextUtils.join(Const.NEWLINE, items).trim();
                     }
+                    else
+                        expanded = null;
+                }
+                else
+                    expanded = null;
+
+                if ((expanded == null) || (expanded.length() == 0)) {
+                    Snackbar snackbar = Snackbar.make(getCoordinatorLayout(), getResources().getString(R.string.error_unexpected), Snackbar.LENGTH_SHORT).setAction(getResources().getString(R.string.button_ok), mSnackbarOnClickListener);
+                    Utils.anchorSnackbar(snackbar, R.id.fragment_content);
+                    snackbar.show();
+                }
+                else
+                    Utils.insert(mContent, expanded);
+            }
+            else if (expanded.startsWith(Const.JOIN_SYM)) {    // Join command
+                if (extra != null) {
+                    expanded = expanded.substring(Const.JOIN_SYM.length()).trim();
+
+                    // Split the expanded string into 2 parts:
+                    // 1. Old pattern
+                    // 2. New pattern
+                    params = expanded.split(Const.SHORTCUTS_PATTERN_DELIMITER);
+                    params = Utils.cleanStringArray(params);
+
+                    if (params.length == 1) {
+                        if (params[0].contains(Const.SPACE_ENTITY))
+                            params[0] = params[0].replaceAll(Const.SPACE_ENTITY, Const.EMPTY_SYM);
+
+                        expanded = extra.replaceAll(Const.NEWLINE, params[0]).trim();
+                    }
+                    else if (params.length == 0)
+                        expanded = extra.replaceAll(Const.NEWLINE, Const.NULL_SYM).trim();
                     else
                         expanded = null;
                 }
@@ -2467,6 +2814,27 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                 else
                     Utils.replaceString(mContent, start, end, expanded);
             }
+            else if (expanded.startsWith(Const.TAG_EXPAND_SYM)) {    // Tag expand command
+                if (extra != null) {
+                    try {
+                        expanded = Utils.tagExpand(extra);
+                    }
+                    catch (Exception e) {
+                        expanded = null;
+                        e.printStackTrace();
+                    }
+                }
+                else
+                    expanded = null;
+
+                if ((expanded == null) || (expanded.length() == 0)) {
+                    Snackbar snackbar = Snackbar.make(getCoordinatorLayout(), getResources().getString(R.string.error_unexpected), Snackbar.LENGTH_SHORT).setAction(getResources().getString(R.string.button_ok), mSnackbarOnClickListener);
+                    Utils.anchorSnackbar(snackbar, R.id.fragment_content);
+                    snackbar.show();
+                }
+                else
+                    Utils.replaceString(mContent, start, end, expanded);
+            }
             else if (expanded.startsWith(Const.MORPH_SYM)) {    // Morph command
                 if ((extra != null) && (extra.length() <= Const.MAX_EXTRA_LEN)) {
                     // Get pattern
@@ -2593,15 +2961,114 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                 String link = Const.BLANK_LINE + Utils.createNoteLink(title, criteria);
                 Utils.setClipboardText(getApplicationContext(), mClipboard, Const.CREATE_NOTE_LINK_SYM, link);
 
-                // "Consume" the command and leave only the snippet
-                Utils.insert(mContent, Const.NULL_SYM);
+                // Restore the parameter
+                Utils.insert(mContent, extra.trim());
 
                 // Show confirmation
                 Toast.makeText(getApplicationContext(), Const.CLIPBOARD_SYM + Const.LINK_SYM + Const.SPACE_CHAR + link, Toast.LENGTH_SHORT).show();
             }
+            else if (expanded.startsWith(Const.CLI_EVAL_JS_SNIPPET_SYM)) {    // Evaluate a JavaScript snippet
+                if (extra != null) {
+                    try {
+                        Utils.cliEvalJS(getApplicationContext(), this, getCoordinatorLayout(), mContent, extra, Const.CLI_EVAL_JS_TIMEOUT, true);
+                    }
+                    catch (Exception e) {
+                        expanded = null;
+                        e.printStackTrace();
+                    }
+                }
+                else
+                    expanded = null;
+
+                if ((expanded == null) || (expanded.length() == 0)) {
+                    Snackbar snackbar = Snackbar.make(getCoordinatorLayout(), getResources().getString(R.string.error_unexpected), Snackbar.LENGTH_SHORT).setAction(getResources().getString(R.string.button_ok), mSnackbarOnClickListener);
+                    Utils.anchorSnackbar(snackbar, R.id.fragment_content);
+                    snackbar.show();
+                }
+            }
+            else if (expanded.startsWith(Const.CLI_EVAL_JS_INTERACTIVE_SYM)) {    // Evaluate JavaScript calls interactively
+                if (extra != null) {
+                    try {
+                        Utils.cliEvalJS(getApplicationContext(), this, getCoordinatorLayout(), mContent, extra, Const.CLI_EVAL_JS_TIMEOUT, false);
+                    }
+                    catch (Exception e) {
+                        expanded = null;
+                        e.printStackTrace();
+                    }
+                }
+                else
+                    expanded = null;
+
+                if ((expanded == null) || (expanded.length() == 0)) {
+                    Snackbar snackbar = Snackbar.make(getCoordinatorLayout(), getResources().getString(R.string.error_unexpected), Snackbar.LENGTH_SHORT).setAction(getResources().getString(R.string.button_ok), mSnackbarOnClickListener);
+                    Utils.anchorSnackbar(snackbar, R.id.fragment_content);
+                    snackbar.show();
+                }
+            }
+            else if (expanded.startsWith(Const.CLI_EVAL_JS_INLINE_SYM)) {    // Evaluate inline based JavaScript
+                if (extra != null) {
+                    try {
+                        // Retrieve function declaration
+                        expanded = expanded.substring(Const.CLI_EVAL_JS_INLINE_SYM.length()).trim();
+                        Utils.cliEvalJS(getApplicationContext(), this, getCoordinatorLayout(), mContent, expanded + extra, Const.CLI_EVAL_JS_TIMEOUT, true);
+                    }
+                    catch (Exception e) {
+                        expanded = null;
+                        e.printStackTrace();
+                    }
+                }
+                else
+                    expanded = null;
+
+                if ((expanded == null) || (expanded.length() == 0)) {
+                    Snackbar snackbar = Snackbar.make(getCoordinatorLayout(), getResources().getString(R.string.error_unexpected), Snackbar.LENGTH_SHORT).setAction(getResources().getString(R.string.button_ok), mSnackbarOnClickListener);
+                    Utils.anchorSnackbar(snackbar, R.id.fragment_content);
+                    snackbar.show();
+                }
+
+            }
+            else if (expanded.startsWith(Const.CLI_EVAL_JS_FILE_SYM)) {    // Evaluate file based JavaScript
+                if (extra != null) {
+                    try {
+                        // Retrieve function declaration
+                        expanded = expanded.substring(Const.CLI_EVAL_JS_FILE_SYM.length()).trim();
+
+                        // Load Javascript
+                        List<DBEntry> results = mDatasource.getRecordByTitle(expanded);
+                        DBEntry entry;
+                        StringBuilder sb = new StringBuilder();
+
+                        if (results.size() == 1) {
+                            entry = results.get(0);
+                            sb.append(entry.getContent().trim());
+
+                            String script = sb.toString();
+                            if (!script.endsWith(";"))
+                                script += ";";
+
+                            Utils.cliEvalJS(getApplicationContext(), this, getCoordinatorLayout(), mContent, script + extra, Const.CLI_EVAL_JS_TIMEOUT*2, true);
+                        }
+                        else
+                            expanded = null;
+                    }
+                    catch (Exception e) {
+                        expanded = null;
+                        e.printStackTrace();
+                    }
+                }
+                else
+                    expanded = null;
+
+                if ((expanded == null) || (expanded.length() == 0)) {
+                    Snackbar snackbar = Snackbar.make(getCoordinatorLayout(), getResources().getString(R.string.error_unexpected), Snackbar.LENGTH_SHORT).setAction(getResources().getString(R.string.button_ok), mSnackbarOnClickListener);
+                    Utils.anchorSnackbar(snackbar, R.id.fragment_content);
+                    snackbar.show();
+                }
+
+            }
             else {
                 // Apply newlines
-                expanded = expanded.replaceAll(Const.NEWLINE_ENTITY, System.getProperty("line.separator")).trim();
+                expanded = expanded.trim().replaceAll(Const.NEWLINE_ENTITY, System.getProperty("line.separator"));
 
                 // Handle parameters if available
                 if (extra != null) {
@@ -2696,6 +3163,10 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
     private void showMarkdownSymbolFragment() {
         MarkdownSymbolFragment fragment = new MarkdownSymbolFragment();
 
+        // Save selection
+        int start = Math.min(mCurrentEditText.getSelectionStart(), mCurrentEditText.getSelectionEnd());
+        int end = Math.max(mCurrentEditText.getSelectionStart(), mCurrentEditText.getSelectionEnd());
+
         // No argument for now
         Bundle args = new Bundle();
         fragment.setArguments(args);
@@ -2710,9 +3181,16 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         transaction.commit();
 
         // Set focus
-        mCurrentEditText.requestFocus();
-    }
+        mCurrentEditText.post(() -> {
+            mCurrentEditText.clearFocus();
+            mCurrentEditText.requestFocus();
 
+            // Restore selection
+            if (end > start) {
+                mCurrentEditText.setSelection(start, end);
+            }
+        });
+    }
 
     // Show edit tool fragment
     private void showEditToolFragment() {
@@ -2769,43 +3247,64 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                 mContent.setTextColor(Utils.getWhiteColor(this, R.color.edit_content_night, mLux));
                 mContent.setBackgroundColor(ContextCompat.getColor(this, R.color.edit_content_background_night));
 
-                if (mCompactToolBar)
+                if (mCompactToolBar) {
                     mEditorCompact.setBackgroundColor(ContextCompat.getColor(this, R.color.edit_title_bar_night));
+                    mAppBar.setBackgroundColor(ContextCompat.getColor(this, R.color.colorPrimaryOled));
+                }
                 else
                     mEditor.setBackgroundColor(ContextCompat.getColor(this, R.color.edit_title_bar_night));
 
                 mCanvasForeground = ContextCompat.getColor(this, R.color.canvas_foreground_night);
                 mCanvasBackground = ContextCompat.getDrawable(this, R.drawable.canvas_night);
+
+                // Set status bar color
+                Utils.setStatusBarColor(getWindow(), ContextCompat.getColor(this, R.color.colorPrimaryOled));
             } else if ((mTheme.equals(Const.DARK_THEME)) || (mode.equals(Const.DARK_THEME))) {
                 mTitle.setTextColor(ContextCompat.getColor(this, R.color.edit_title_bar_text_dark));
                 mTitle.setBackgroundColor(ContextCompat.getColor(this, R.color.edit_title_bar_dark));
                 mContent.setTextColor(Utils.getWhiteColor(this, R.color.edit_content_night, mLux));
                 mContent.setBackgroundColor(ContextCompat.getColor(this, R.color.edit_content_background_dark));
 
-                if (mCompactToolBar)
+                if (mCompactToolBar) {
                     mEditorCompact.setBackgroundColor(ContextCompat.getColor(this, R.color.edit_title_bar_dark));
+                    mAppBar.setBackgroundColor(ContextCompat.getColor(this, R.color.colorPrimaryLux));
+                }
                 else
                     mEditor.setBackgroundColor(ContextCompat.getColor(this, R.color.edit_title_bar_dark));
 
                 mCanvasForeground = ContextCompat.getColor(this, R.color.canvas_foreground_dark);
                 mCanvasBackground = ContextCompat.getDrawable(this, R.drawable.canvas_dark);
+
+                // Set status bar color
+                Utils.setStatusBarColor(getWindow(), ContextCompat.getColor(this, R.color.colorPrimaryDarkLux));
             } else {
                 mTitle.setTextColor(ContextCompat.getColor(this, R.color.edit_title_bar_text_day));
                 mTitle.setBackgroundColor(ContextCompat.getColor(this, R.color.edit_title_bar_day));
                 mContent.setTextColor(ContextCompat.getColor(this, R.color.edit_content_day));
                 mContent.setBackgroundColor(Utils.getWhiteColor(this, R.color.edit_content_background_day, mLux));
 
-                if (mCompactToolBar)
+                if (mCompactToolBar) {
                     mEditorCompact.setBackgroundColor(ContextCompat.getColor(this, R.color.edit_title_bar_day));
+                    mAppBar.setBackgroundColor(ContextCompat.getColor(this, R.color.colorPrimary));
+                }
                 else
                     mEditor.setBackgroundColor(ContextCompat.getColor(this, R.color.edit_title_bar_day));
 
                 mCanvasForeground = ContextCompat.getColor(this, R.color.canvas_foreground_day);
                 mCanvasBackground = ContextCompat.getDrawable(this, R.drawable.canvas_day);
+
+                // Set status bar color
+                if (mLux)
+                    Utils.setStatusBarColor(getWindow(), ContextCompat.getColor(this, R.color.colorPrimaryDarkLux));
+                else
+                    Utils.setStatusBarColor(getWindow(), ContextCompat.getColor(this, R.color.colorPrimary));
             }
 
             // Reset markdown render state
             setMarkdownRendered(false);
+
+            // Navigate to cursor
+            mContent.requestFocus();
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -2815,7 +3314,11 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
     protected void setFontFamily(TextView view, String fontFamily) {
         boolean found = false;
 
-        if (fontFamily.equals("Monospace")) {
+        if (mFontFamily.equals(Const.SYSTEM_FONT_NAME)) {
+            mContent.setTypeface(Typeface.DEFAULT);
+            mMarkdownFontFamily = Const.NULL_SYM;
+            found = true;
+        } else if (fontFamily.equals("Monospace")) {
             view.setTypeface(Typeface.MONOSPACE);
             found = true;
         } else if (fontFamily.equals("Sans Serif")) {
@@ -2875,7 +3378,11 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
     protected void applyFontFamily() {
         boolean found = false;
 
-        if (mFontFamily.equals("Roboto Condensed Light")) {
+        if (mFontFamily.equals(Const.SYSTEM_FONT_NAME)) {
+            mContent.setTypeface(Typeface.DEFAULT);
+            mMarkdownFontFamily = "<style>div#content{font-size: " + mFontSize + "px}</style>";
+            found = true;
+        } else if (mFontFamily.equals("Roboto Condensed Light")) {
             mContent.setTypeface(FontCache.getFromAsset(this, "RobotoCondensed-Light.ttf"));
             mMarkdownFontFamily = "<style>@font-face { font-family: 'Roboto Condensed Light'; src: url('file:///android_asset/RobotoCondensed-Light.ttf') } div#content{font-family: 'Roboto Condensed Light'; font-weight: 300; font-size: " + mFontSize + "px}</style>";
             found = true;
@@ -2918,6 +3425,9 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
 
         // Reset markdown render state
         setMarkdownRendered(false);
+
+        // Navigate to cursor
+        mContent.requestFocus();
     }
 
     // Apply font size
@@ -2927,6 +3437,34 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
 
             // Reset markdown render state
             setMarkdownRendered(false);
+
+            // Navigate to cursor
+            mContent.requestFocus();
+        }
+    }
+
+    // Scale font size
+    protected void scaleFontSize(float factor, int pos) {
+        String font_size = String.valueOf(Math.round(Integer.parseInt(mFontSize) * factor));
+
+        if (!mFontSize.equals(font_size)) {  // Only when size has changed
+            mFontSize = font_size;
+
+            // Mark font scaled
+            mFontScaled = true;
+
+            // Set status
+            updateStatus(new DecimalFormat("##.##").format(factor) + "x / " + mFontSize + "pt", mFadeIn);
+
+            // Apply font size
+            applyFontSize();
+            applyFontFamily();
+
+            // Resume content position
+            if (pos > 0) {
+                mAnchorPos = pos;
+                mContent.setSelection(pos);
+            }
         }
     }
 
@@ -2942,12 +3480,15 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
 
         // Reset markdown render state
         setMarkdownRendered(false);
+
+        // Navigate to cursor
+        mContent.requestFocus();
     }
 
     // Apply hacks
     private void applyHacks() {
         // Open in markdown view if so specified
-        if ((mOpenInMarkdown) || (mMarkdownTrigger.length() > 0) && (mMetadata.contains(mMarkdownTrigger)))
+        if ((mOpenInMarkdown) || ((mMarkdownTrigger.length() > 0) && (mMetadata.contains(mMarkdownTrigger))))
             toggleMarkdownView();
 
         // Linkify
@@ -3030,31 +3571,51 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
 
     // Show statistics
     protected void showStat() {
-        // Provide basic statistics
-        String content;
+        // Sanity check
+        if (mStatusBarBusy)
+            return;
 
-        // Get selection
-        content = Utils.getCurrentSelection(mContent);
-        if (content.length() == 0)
-            content = mContent.getText().toString();    // Otherwise whole content
+        mStatusBarBusy = true;
 
-        long cur_line = Utils.getCurrentCursorLine(mContent);
-        long word_count = Utils.countWords(content);
-        String file_size = Utils.readableFileSize((long) content.length());
+        Thread t = new Thread() {
+            public void run() {
+                try {
+                    // Provide basic statistics
+                    String content;
 
-        String status = getResources().getString(R.string.word_count) + ": " + Utils.injectComma(word_count) + "  ";
-        status += getResources().getString(R.string.file_size) + ": " + file_size + "  ";
+                    // Get selection
+                    content = Utils.getCurrentSelection(mContent);
+                    if (content.length() == 0)
+                        content = mContent.getText().toString();    // Otherwise whole content
 
-        if (cur_line > 0)
-            status += getResources().getString(R.string.line_number) + ": " + Utils.injectComma(cur_line);
+                    long cur_line = Utils.getCurrentCursorLine(mContent);
+                    long word_count = Utils.countWords(content);
+                    String file_size = Utils.readableFileSize((long) content.length());
 
-        // Show statistics
-        Snackbar snackbar = Snackbar.make(getCoordinatorLayout(), status, Snackbar.LENGTH_LONG);
-        Utils.anchorSnackbar(snackbar, R.id.fragment_content);
-        snackbar.setAction(getResources().getString(R.string.snack_bar_button_done), mSnackbarOnClickListener).show();
+                    String status = getResources().getString(R.string.word_count) + ": " + Utils.injectComma(word_count) + "  ";
+                    status += getResources().getString(R.string.file_size) + ": " + file_size + "  ";
 
-        // Show clipboard
-        updateStatus(null, mSlideDown);
+                    if (cur_line > 0)
+                        status += getResources().getString(R.string.line_number) + ": " + Utils.injectComma(cur_line);
+
+                    // Show statistics
+                    Snackbar snackbar = Snackbar.make(getCoordinatorLayout(), status, Snackbar.LENGTH_LONG);
+                    Utils.anchorSnackbar(snackbar, R.id.fragment_content);
+                    snackbar.setAction(getResources().getString(R.string.snack_bar_button_done), mSnackbarOnClickListener).show();
+
+                    // Show clipboard
+                    updateStatus(null, mSlideDown);
+                }
+                catch (Exception e) {
+                    e.printStackTrace();
+                }
+                finally {
+                    // Update busy status
+                    mStatusBarBusy = false;
+                }
+            }
+        };
+        t.start();
     }
 
     // Show details
@@ -3063,14 +3624,19 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         DBEntry entry;
 
         String title, preview;
-        String status = mStatusBar.getText().toString();
-        int end;
+        String status = mStatusBar.getText().toString().trim();
+
+        // testing
+        Log.d(Const.TAG, "nano -- showDetails, status: " + status);
 
         // Show more details for remote updates
-        if (status.endsWith(getResources().getString(R.string.status_updated_remotely))) {
+        if (status.contains(getResources().getString(R.string.status_updated_remotely))) {
             // Extract title
-            end = status.length() - getResources().getString(R.string.status_updated_remotely).length();
-            title = status.substring(0, end).trim();
+            String[] items = status.split(getResources().getString(R.string.status_updated_remotely));
+            title = items[0].trim();
+
+            // testing
+            Log.d(Const.TAG, "nano -- showDetails, title: " + title);
 
             // Sanity check
             if (title.equals(mTitleSaved)) return;
@@ -3086,6 +3652,10 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                 Utils.anchorSnackbar(snackbar, R.id.fragment_content);
                 snackbar.show();
             }
+            else {
+                // Show working set as a fallback
+                handleWorkingSet();
+            }
         }
 
         // Show more details of clipboard contents
@@ -3093,24 +3663,29 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             handleShowClipboard();
     }
 
+    @SuppressLint("GestureBackNavigation")
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
-            Log.d(Const.TAG, "nano -- onKeyDown");
+        // testing
+        Log.d(Const.TAG, "nano -- onKeyDown, keyCode: " + keyCode);
 
-            // Ignore if in immersive mode
-            if (mImmersiveMode) {
-                exitImmersiveMode();
-                return false;
-            }
-
-            handleHome();
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_BACK:
+                // Ignore if in immersive mode
+                if (mImmersiveMode) {
+                    exitImmersiveMode();
+                    return false;
+                }
+            default:
+                return super.onKeyDown(keyCode, event);
         }
-        return super.onKeyDown(keyCode, event);
     }
 
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
+        // testing
+        Log.d(Const.TAG, "nano -- onKeyUp, keyCode: " + keyCode);
+
         switch (keyCode) {
             case KeyEvent.KEYCODE_D:
                 if (event.isCtrlPressed())
@@ -3167,11 +3742,17 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                 return true;
             case KeyEvent.KEYCODE_DPAD_UP:
                 if (event.isCtrlPressed())
-                    doGoTo(true);
+                    if (hasHits())
+                        doGotoMatch(-1, true);
+                    else
+                        doGoTo(true);
                 return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
                 if (event.isCtrlPressed())
-                    doGoTo(false);
+                    if (hasHits())
+                        doGotoMatch(1, true);
+                    else
+                        doGoTo(false);
                 return true;
             case KeyEvent.KEYCODE_EQUALS:
                 if (event.isCtrlPressed())
@@ -3180,6 +3761,23 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             case KeyEvent.KEYCODE_TAB:
                 if (event.isCtrlPressed())
                     doTextExpansion();
+                return true;
+            case KeyEvent.KEYCODE_PLUS:
+                if (event.isCtrlPressed())
+                    scaleFontSize(Const.SCALE_FACTOR_INCREMENT, mContent.getSelectionStart());
+                return true;
+            case KeyEvent.KEYCODE_MINUS:
+                if (event.isCtrlPressed())
+                    scaleFontSize(Const.SCALE_FACTOR_DECREMENT, mContent.getSelectionStart());
+                return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                // Close the top fragment if more than 1 fragment active
+                if (event.isCtrlPressed()) {
+                    if ((getSupportFragmentManager().getBackStackEntryCount() > 1)) {
+                        closeTopFragment();
+                        mContent.requestFocus();
+                    }
+                }
                 return true;
             default:
                 return super.onKeyUp(keyCode, event);
@@ -3200,7 +3798,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
     }
 
     // Notify change
-    protected synchronized void notifyChange(File file) {
+    protected void notifyChange(File file) {
         String title;
 
         if (Utils.fileNameAsTitle(this))
@@ -3216,7 +3814,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
     }
 
     // Notify change
-    protected synchronized void notifyChange(String title) {
+    protected void notifyChange(String title) {
         try {
             // Reload content if needed
             if ((mReloadSafe) && (title.equals(mTitleSaved))) {
@@ -3301,7 +3899,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         dialog.show();
 
         // Show keyboard
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        Objects.requireNonNull(dialog.getWindow()).setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
     }
 
     // Reload the record
@@ -3450,7 +4048,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         dialog.show();
 
         // Show keyboard
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        Objects.requireNonNull(dialog.getWindow()).setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
     }
 
     // Save the record
@@ -3458,6 +4056,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         String title = mTitle.getText().toString();
         String content = mContent.getText().toString();
         DBEntry entry;
+        boolean sync = syncLocalRepo();
 
         // Title is missing
         if (title.length() == 0) {
@@ -3485,7 +4084,12 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
 
         // In case of direct uri edit, skip database update
         if (mUri != null) {
-            Utils.writeContentToUri(getApplicationContext(), mUri, content);
+            if (!Utils.writeContentToUri(getApplicationContext(), mUri, content)) {
+                Toast.makeText(getApplicationContext(), getResources().getString(R.string.error_unexpected), Toast.LENGTH_SHORT).show();
+            }
+
+            if (exit)
+                leave();
             return;
         }
 
@@ -3501,29 +4105,53 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         }
 
         if (mId > 0) {
-            mId = mDatasource.updateRecord(mId, title, content, mStar, null, true, mTitleSaved);
+            // Duplicate title check
+            ArrayList<DBEntry> results = mDatasource.getRecordByTitle(title);
+            if (results.size() > 0) {
+                entry = results.get(0);
+                if (mId != entry.getId()) {
+                    Snackbar snackbar = Snackbar.make(getCoordinatorLayout(), getResources().getString(R.string.dialog_duplicates_title), Snackbar.LENGTH_SHORT);
+                    Utils.anchorSnackbar(snackbar, R.id.fragment_content);
+                    snackbar.show();
+                    return;
+                }
+            }
+
+            mId = mDatasource.updateRecord(mId, title, content, mStar, null, sync, mTitleSaved);
             // Purge old title from mirror in the event of a title change, updated title will be added by next mirroring
             if ((!title.equals(mTitleSaved)) && (hasMirror())) {
-                Utils.deleteSAFSubDirFile(getApplicationContext(), mBackupUri, Const.MIRROR_PATH, mTitleSaved);
+                Thread t = new Thread() {
+                    public void run() {
+                        Utils.deleteSAFSubDirFile(getApplicationContext(), mBackupUri, Const.MIRROR_PATH, mTitleSaved);
+                    }
+                };
+                t.start();
             }
         }
         else {
             ArrayList<DBEntry> results = mDatasource.getRecordByTitle(title);
             if (results.size() > 0) {
                 entry = results.get(0);
+
+                // If the record has been marked for deletion, unmark it for re-use
+                if (entry.getDeleted() == 1) {
+                    mDatasource.markRecordDeletedById(entry.getId(), 0);
+                    overwrite = true;
+                }
+
                 if (!overwrite) {
                     handleDuplicates(exit);
                     return;
                 } else {
                     mId = entry.getId();
-                    mId = mDatasource.updateRecord(mId, title, content, mStar, null, true, mTitleSaved);
+                    mId = mDatasource.updateRecord(mId, title, content, mStar, null, sync, mTitleSaved);
                 }
             } else {
                 // Append default file extension if one is not specified
                 if ((Utils.fileNameAsTitle(this)) && (!title.contains(".")))
                     title += mNewNoteFileType;
 
-                entry = mDatasource.createRecord(title, content, 0, null, true);
+                entry = mDatasource.createRecord(title, content, 0, null, sync);
                 mId = entry.getId();
 
                 // Update that intent that started this activity
@@ -3543,6 +4171,14 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         // Update app data if needed
         if (!mTitleSaved.equals(title))
             mActivity.doBasicAppDataBackup();
+
+        // Set pending fresh flag
+        try {
+            if (mActivity != null)
+                mActivity.setPendingStatus(true);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
 
         // Handle exit
         if (exit)
@@ -3578,11 +4214,40 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             mDatasource.updateRecordAccessTime(mId);
     }
 
+    // Save session
+    private void doSaveSession() {
+        try {
+            Utils.writeSpecialSAFFile(
+                    getApplicationContext(),
+                    mBackupUri,
+                    Const.TRASH_PATH,
+                    Const.SESSION_LOG_FILE,
+                    Base64.encodeToString(mContent.getText().toString().getBytes("UTF-8"), Base64.DEFAULT));
+        } catch (UnsupportedEncodingException e) {
+            Log.d(Const.TAG, "nano - doSaveSession: caught an exception");
+            e.printStackTrace();
+        }
+    }
+
     // Do revert
     private void doRevert() {
+        boolean sync = syncLocalRepo();
+
+        // Safe for undo
+        if (mSnapshotSafe)
+            updateUndo();
+
         mTitle.setText(mTitleAtOpen);
         mContent.setText(mContentAtOpen);
         mContent.setSelection((int) mPosAtOpen);
+
+        // Nullify autosaved changes if any
+        mDatasource.updateRecord(mId, mTitleAtOpen, mContentAtOpen, mStar, mModifiedAtOpen, sync, mTitleAtOpen);
+
+        // Simulate a note open event
+        mTitleSaved = mTitleAtOpen;
+        mContentSaved = mContentAtOpen;
+        mModified = mModifiedAtOpen;
 
         // Reset criteria
         mCriteria = null;
@@ -3593,7 +4258,81 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         setMarkdownRendered(false);
 
         // Update status
+        mChanged = false;
+        toggleChanges();
         updateStatus(mTitleAtOpen + getResources().getString(R.string.status_reverted), mZoomIn);
+    }
+
+    // Do mirror pull
+    private void doMirrorPull() {
+        // Show progress
+        updateStatus(Const.HOURGLASS_SYM, mPushDownIn);
+        Toast toast = Toast.makeText(getApplicationContext(), Const.HOURGLASS_SYM, Toast.LENGTH_LONG);
+        toast.setGravity(Gravity.CENTER, 0, 0);
+        toast.show();
+
+        // Safe for undo
+        if (mSnapshotSafe)
+            updateUndo();
+
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                DocumentFile parent_dir = DocumentFile.fromTreeUri(getApplicationContext(), mBackupUri);
+                DocumentFile child_dir = parent_dir.findFile(Const.MIRROR_PATH);
+                DocumentFile file;
+                String file_name, content;
+                boolean loaded = false;
+
+                // Keep current copy
+                content = mContent.getText().toString();
+                final String cur_content = content;
+
+                // Locate the file
+                if (child_dir != null) {
+                    file_name = Utils.getFileNameFromTitle(getApplicationContext(), mTitle.getText().toString());
+                    file = child_dir.findFile(file_name);
+
+                    if (file != null) {
+                        content = Utils.readFromSAFFile(getApplicationContext(), file);
+                        loaded = true;
+                    }
+                }
+
+                final boolean final_loaded = loaded;
+                final String final_content = content;
+
+                DisplayDBEntry.this.runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (final_loaded) {
+                            // Replace with mirrored version
+                            mContent.setText(final_content);
+                            mContent.setSelection(final_content.length());
+                            mContent.requestFocus();
+
+                            // Reset criteria
+                            mCriteria = null;
+                            mHitIdx = -1;
+                            mHits.clear();
+
+                            // Reset markdown render state
+                            setMarkdownRendered(false);
+
+                            // Set status
+                            int delta = Utils.countWords(final_content) - Utils.countWords(cur_content);
+                            String msg = delta + getResources().getString(R.string.status_word_count);
+                            if (delta >= 0)
+                                msg = "+" + msg;
+                            updateStatus(msg, mPushDownIn);
+                        }
+                        else {
+                            updateStatus(getResources().getString(R.string.error_unexpected), mBounce);
+                        }
+                    }
+                });
+            }
+        }).start();
     }
 
     // Handle metadata
@@ -3662,7 +4401,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         dialog.show();
 
         // Show keyboard
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        Objects.requireNonNull(dialog.getWindow()).setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
 
     // Set metadata
@@ -3743,6 +4482,15 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                 mAutoSaveSafe = true;
             }
         });
+        if ((mId != -1) && (hasMirror())) {
+            builder.setNeutralButton(R.string.dialog_revert_neutral, new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface dialog, int id) {
+                    // Pull mirror
+                    handleMirrorPull();
+                    mAutoSaveSafe = true;
+                }
+            });
+        }
 
         // 3. Get the AlertDialog from create()
         AlertDialog dialog = builder.create();
@@ -3766,7 +4514,56 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         dialog.show();
 
         // Show keyboard
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        Objects.requireNonNull(dialog.getWindow()).setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+    }
+
+    // Handle mirror pull
+    private void handleMirrorPull() {
+        // Instantiate an AlertDialog.Builder with its constructor
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+
+        // Chain together various setter methods to set the dialog characteristics
+        String msg = getResources().getString(R.string.dialog_mirror_pull_message);
+
+        builder.setMessage(msg);
+
+        builder.setPositiveButton(R.string.dialog_mirror_pull_ok, new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface dialog, int id) {
+                // Pull mirror
+                doMirrorPull();
+                mAutoSaveSafe = true;
+            }
+        });
+        builder.setNegativeButton(R.string.dialog_mirror_pull_cancel, new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface dialog, int id) {
+                // Allow auto save
+                mAutoSaveSafe = true;
+            }
+        });
+
+        // 3. Get the AlertDialog from create()
+        AlertDialog dialog = builder.create();
+        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            public void onDismiss(DialogInterface dialog) {
+                mAutoSaveSafe = true;
+            }
+        });
+
+        dialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
+            public void onCancel(DialogInterface dialog) {
+                // Allow auto save
+                mAutoSaveSafe = true;
+            }
+        });
+
+        // Disallow auto save
+        mAutoSaveSafe = false;
+
+        // Show the dialog
+        dialog.show();
+
+        // Show keyboard
+        Objects.requireNonNull(dialog.getWindow()).setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
     }
 
     // Handle duplicates
@@ -3824,7 +4621,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         dialog.show();
 
         // Show keyboard
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        Objects.requireNonNull(dialog.getWindow()).setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
     }
 
     // Handle home button
@@ -3941,7 +4738,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         dialog.show();
 
         // 5. Show keyboard
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        Objects.requireNonNull(dialog.getWindow()).setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
     }
 
     // Handle export
@@ -4192,8 +4989,8 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             e.printStackTrace();
         }
 
-        // Disable auto save
-        mAutoSaveSafe = false;
+        // Enable auto save
+        mAutoSaveSafe = true;
 
         // Show toolbar always to avoid data corruption from accidental taps
         mShowToolBar = true;
@@ -4264,11 +5061,15 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
 
     // Do OCR
     private void doOCR() {
-        if (!Utils.launchPackage(getApplicationContext(), Const.OCR_PACKAGE_NAME)) {
-            Snackbar snackbar = Snackbar.make(getCoordinatorLayout(), getResources().getString(R.string.error_unexpected), Snackbar.LENGTH_SHORT).setAction(getResources().getString(R.string.button_ok), mSnackbarOnClickListener);
-            Utils.anchorSnackbar(snackbar, R.id.fragment_content);
-            snackbar.show();
-        }
+        if (Utils.launchPackage(getApplicationContext(), Const.GOOGLE_LENS_PACKAGE_NAME))
+            return;
+
+        if (Utils.launchPackage(getApplicationContext(), Const.OCR_PACKAGE_NAME))
+            return;
+
+        Snackbar snackbar = Snackbar.make(getCoordinatorLayout(), getResources().getString(R.string.error_unexpected), Snackbar.LENGTH_SHORT).setAction(getResources().getString(R.string.button_ok), mSnackbarOnClickListener);
+        Utils.anchorSnackbar(snackbar, R.id.fragment_content);
+        snackbar.show();
     }
 
     // Insert location stamp
@@ -4584,9 +5385,13 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                         mSharedPreferencesEditor.commit();
 
                         // Recreate activity to reload theme
-                        // Note: recreate activity only when there is no unsaved changes
-                        if (mChanged)
+                        // Note: recreate activity only when there is no unsaved changes or markdown magnifier is inactive
+                        if ((mChanged) || (mMarkdownMagnifier != null)) {
                             applyTheme();
+
+                            // Reset magnifier
+                            mMarkdownMagnifier = null;
+                        }
                         else {
                             doSavePos();
                             recreate();
@@ -4695,7 +5500,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             // Reset auto save timer
             if (mAutoSaveHandler != null) {
                 mAutoSaveHandler.removeCallbacks(mAutoSaveRunnable);
-                mAutoSaveHandler.postDelayed(mAutoSaveRunnable, Const.AUTO_SAVE_INTERVAL * Const.ONE_SECOND);
+                mAutoSaveHandler.postDelayed(mAutoSaveRunnable, mAutoSaveInterval * Const.ONE_SECOND);
             }
         } else {
             mStatusBar.setTextColor(ContextCompat.getColor(this, R.color.edit_status_bar));
@@ -4770,17 +5575,39 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
     public void showHelp(View view) {
         int id = view.getId();
 
+        // Handle special cases
         if (id == R.id.button_text_expand)
             handleShowShortcuts();
+        else if (id == R.id.button_top) {
+            if ((hasHits()) && ((Utils.getCurrentSelection(mContent)).isEmpty())) {
+                doGotoMatch(-1, true);
+                return;
+            }
+        }
+        else if (id == R.id.button_bottom) {
+            if ((hasHits()) && ((Utils.getCurrentSelection(mContent)).isEmpty())) {
+                doGotoMatch(1, true);
+                return;
+            }
+        }
 
-        else
-            Toast.makeText(this, view.getContentDescription(), Toast.LENGTH_SHORT).show();
+        // Show help
+        Toast.makeText(this, view.getContentDescription(), Toast.LENGTH_SHORT).show();
     }
 
     @Override
     public void onMarkdownSymbolSelected(int id) {
         if (id == (R.id.button_close)) {
             closeTopFragment();
+        } else if (id == (R.id.button_undo)) {
+            doUndo();
+        } else if (id == (R.id.button_text_expand)) {
+            doTextExpansion();
+        } else if (id == (R.id.button_save)) {
+            if ((mAutoSave) && (mAutoSaveSafe))
+                doSave(false, false);
+            else
+                handleSave();
         } else if (id == (R.id.button_indent)) {
             Utils.insertMarkdownSymbolAutoIndent(mCurrentEditText, mIndentChar, mIndentChar);
         } else if (id == (R.id.button_unindent)) {
@@ -4804,7 +5631,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         } else if (id == (R.id.button_backslash)) {
             Utils.insertMarkdownSymbol(mCurrentEditText, "\\");
         } else if (id == (R.id.button_slash)) {
-            Utils.insertMarkdownSymbol(mCurrentEditText, "/");
+            Utils.fillMarkdownSymbolOrMultiLine(mCurrentEditText, "/", mIndentChar);
         } else if (id == (R.id.button_colon)) {
             Utils.insertMarkdownSymbol(mCurrentEditText, ":");
         } else if (id == (R.id.button_semicolon)) {
@@ -4877,6 +5704,8 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             handleInsertBarcode();
         } else if (id == R.id.button_image) {
             handleInsertImage();
+        } else if (id == R.id.button_attach) {
+            handleAttachFile();
         } else if (id == R.id.button_ocr) {
             doOCR();
         } else if (id == R.id.button_define) {
@@ -4948,7 +5777,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         dialog.show();
 
         // Show keyboard
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        Objects.requireNonNull(dialog.getWindow()).setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
     }
 
     // Replace all
@@ -5301,7 +6130,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
 
             try {
                 // Do regex matching
-                Pattern pattern = Pattern.compile(Utils.regexCriteria(mCriteria), Pattern.CASE_INSENSITIVE);
+                Pattern pattern = Pattern.compile(Utils.regexCriteria(Utils.removeCriteriaContext(mCriteria)), Pattern.CASE_INSENSITIVE);
                 Matcher matcher = pattern.matcher(content);
 
                 mSpann = new SpannableStringBuilder(content);
@@ -5440,12 +6269,17 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                                            // Show snippet and position in lab mode
                                            if ((mLabMode) && ((scrollState == NumberPicker.OnScrollListener.SCROLL_STATE_IDLE))) {
                                                int pos = mHits.get(picker.getValue()).val();
-                                               String snippet = Utils.getCurrentSurroundingText(mContentSaved, mCriteria, pos, Const.HIT_PREVIEW_LEN, true, true);
+                                               String snippet = Utils.getCurrentSurroundingText(mContent.getText().toString(), mCriteria, pos, Const.HIT_PREVIEW_LEN, true, true);
 
                                                if (snippet.length() > 0) {
+                                                   // Cancel existing message
+                                                   if (mHitMsg != null)
+                                                       mHitMsg.cancel();
+
                                                    // Add position
                                                    snippet = "<b>" + pos + "</b>" + Const.RIGHT_ARROW_SYM + "  " + snippet;
-                                                   Toast.makeText(getApplicationContext(), Html.fromHtml(snippet), Toast.LENGTH_SHORT).show();
+                                                   mHitMsg = Toast.makeText(getApplicationContext(), Html.fromHtml(snippet), Toast.LENGTH_SHORT);
+                                                   mHitMsg.show();
                                                }
                                            }
                                        }
@@ -5472,17 +6306,26 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             public void onClick(DialogInterface dialog, int id) {
                 mHitIdx = picker.getValue();
                 doGotoMatch(0, false);
+
+                // Cancel existing message
+                if (mHitMsg != null)
+                    mHitMsg.cancel();
             }
         });
         builder.setNegativeButton(R.string.dialog_hits_navigation_cancel, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface dialog, int id) {
-                return;
+                // Cancel existing message
+                if (mHitMsg != null)
+                    mHitMsg.cancel();
             }
         });
         builder.setNeutralButton(R.string.dialog_hits_navigation_neutral, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface dialog, int id) {
                 doClearSearch();
-                return;
+
+                // Cancel existing message
+                if (mHitMsg != null)
+                    mHitMsg.cancel();
             }
         });
 
@@ -5559,6 +6402,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             if ((!found) && (cur_percent <= Const.IN_NOTE_PERCENT_VALUES[idx])) {
                 found = true;
                 chip.setChecked(true);
+                chip.setTag(Const.SELECTED_IN_NOTE_NAVIGATION_TAG);
             }
 
             chip.setOnClickListener(new View.OnClickListener() {
@@ -5639,6 +6483,17 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
 
         dialog.setContentView(chips.getRootView());
         dialog.show();
+
+        if (found) {
+            view.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    HorizontalScrollView scrollview = view.findViewById(R.id.in_note_navigation_scrollview);
+                    Chip chip_selected = chips.findViewWithTag(Const.SELECTED_IN_NOTE_NAVIGATION_TAG);
+                    scrollview.smoothScrollTo(chip_selected.getLeft() - chip_selected.getPaddingLeft(), 0);
+                }
+            }, Const.SHORT_SCROLL_DELAY);
+        }
     }
 
     // Handle working set
@@ -5840,6 +6695,14 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                     mDatasource.updateRecordCoordinates(entry.getId(), location.getLatitude(), location.getLongitude());
             }
 
+            // Set pending fresh flag
+            try {
+                if (mActivity != null)
+                    mActivity.setPendingStatus(true);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+
             Toast.makeText(DBApplication.getAppContext(), title + Const.SPACE_CHAR + DBApplication.getAppContext().getResources().getString(R.string.status_updated_remotely), Toast.LENGTH_SHORT).show();
         }
     }
@@ -5952,47 +6815,54 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             return;
         }
 
-        String result = Double.toString(Utils.eval(expr.toLowerCase()));
+        try {
+            // Fall back to local evaluator when network is unavailable or network access denied by the user
+            String result = Double.toString(Utils.eval(expr.toLowerCase()));
 
-        // In error, fall back to remote math if user permitted
-        if (result.equals(Const.NON_NUMBER_SYM)) {
-            boolean remote_math_allowed = (mMathUrl.equals(Const.HTTP_SYM)) || (mMathUrl.equals(Const.HTTPS_SYM));    // Permission to conduct remote math
-            if ((Utils.isConnected(getApplicationContext())) && (remote_math_allowed)) {
-                // Setup request
-                RequestQueue queue = Volley.newRequestQueue(this);
-                String url = Const.MATHJS_URL + Uri.encode(expr) + "&" + Const.MATHJS_PRECISION_PARAM;
+            if (result.equals(Const.NON_NUMBER_SYM)) {
+                boolean mathjax_permitted = (mMathUrl.equals(Const.HTTP_SYM)) || (mMathUrl.equals(Const.HTTPS_SYM));    // Permission to conduct math
+                if ((Utils.isConnected(getApplicationContext())) && (mathjax_permitted)) {
+                    // Setup request
+                    RequestQueue queue = Volley.newRequestQueue(this);
+                    String url = Const.MATHJS_URL + Uri.encode(expr) + "&" + Const.MATHJS_PRECISION_PARAM;
 
-                // Request a string response from the provided URL.
-                StringRequest request = new StringRequest(Request.Method.GET, url,
-                        new Response.Listener<String>() {
-                            @Override
-                            public void onResponse(String response) {
-                                String result = response;
-                                Snackbar snackbar = Utils.makePasteSnackbar(display_dbentry, getCoordinatorLayout(), mContent, Const.EQUAL_SYM + result);
-                                Utils.anchorSnackbar(snackbar, R.id.fragment_content);
-                                snackbar.show();
-                            }
-                        },
-                        new Response.ErrorListener() {
-                            @Override
-                            public void onErrorResponse(VolleyError error) {
-                                Snackbar snackbar = Snackbar.make(getCoordinatorLayout(), getResources().getString(R.string.error_calculation), Snackbar.LENGTH_SHORT);
-                                Utils.anchorSnackbar(snackbar, R.id.fragment_content);
-                                snackbar.show();
-                            }
-                        });
+                    // Request a string response from the provided URL.
+                    StringRequest request = new StringRequest(Request.Method.GET, url,
+                            new Response.Listener<String>() {
+                                @Override
+                                public void onResponse(String response) {
+                                    String result = response;
+                                    Snackbar snackbar = Utils.makePasteSnackbar(display_dbentry, getCoordinatorLayout(), mContent, Const.EQUAL_SYM + result);
+                                    Utils.anchorSnackbar(snackbar, R.id.fragment_content);
+                                    snackbar.show();
+                                }
+                            },
+                            new Response.ErrorListener() {
+                                @Override
+                                public void onErrorResponse(VolleyError error) {
+                                    Snackbar snackbar = Snackbar.make(getCoordinatorLayout(), getResources().getString(R.string.error_calculation), Snackbar.LENGTH_SHORT);
+                                    Utils.anchorSnackbar(snackbar, R.id.fragment_content);
+                                    snackbar.show();
+                                }
+                            });
 
-                // Add the request to the RequestQueue.
-                queue.add(request);
+                    // Add the request to the RequestQueue.
+                    queue.add(request);
+                }
+            }
+            else {
+                Snackbar snackbar = Utils.makePasteSnackbar(this, getCoordinatorLayout(), mContent, Const.EQUAL_SYM + result);
+                Utils.anchorSnackbar(snackbar, R.id.fragment_content);
+                snackbar.show();
             }
         }
-        else {
-            Snackbar snackbar = Utils.makePasteSnackbar(this, getCoordinatorLayout(), mContent, Const.EQUAL_SYM + result);
+        catch (Exception e) {
+            Snackbar snackbar = Snackbar.make(getCoordinatorLayout(), getResources().getString(R.string.warn_no_selected_expression), Snackbar.LENGTH_SHORT);
             Utils.anchorSnackbar(snackbar, R.id.fragment_content);
             snackbar.show();
+            return;
         }
     }
-
 
     // Search the web
     private void doWebSearch(boolean defineMode) {
@@ -6019,10 +6889,24 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             criteria = Const.WEB_DEFINE_PATTERN_PREFIX + criteria;
         }
 
-        Intent intent = new Intent(Intent.ACTION_WEB_SEARCH);
-        Bundle bundle = new Bundle();
-        bundle.putString(SearchManager.QUERY, criteria);
-        intent.putExtras(bundle);
+        Intent intent;
+        if (criteria.startsWith(Const.CUSTOM_SCHEME)) {
+            intent = new Intent(getApplicationContext(), MainActivity.class);
+            intent.setAction(Intent.ACTION_VIEW);
+            intent.setData(Uri.parse(criteria));
+        }
+        else if (Patterns.WEB_URL.matcher(criteria).matches()) {
+            intent = new Intent();
+            intent.setAction(Intent.ACTION_VIEW);
+            intent.setData(Uri.parse(Utils.lowercaseProtocol(criteria)));
+        }
+        else {
+            intent = new Intent(Intent.ACTION_WEB_SEARCH);
+            Bundle bundle = new Bundle();
+            bundle.putString(SearchManager.QUERY, criteria);
+            intent.putExtras(bundle);
+        }
+
         startActivity(intent);
     }
 
@@ -6101,7 +6985,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
     protected String buildScript(boolean toc) {
         String js = null, script;
 
-        script = makeFileName(getApplicationContext(), Const.CUSTOM_SCRIPT);
+        script = Utils.makeFileName(getApplicationContext(), Const.CUSTOM_SCRIPT);
         ArrayList<DBEntry> results = mDatasource.getRecordByTitle(script);
 
         // Load user defined script
@@ -6152,6 +7036,10 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             // Mermaid support
             if (mParseMermaid)
                 js += Const.MERMAID_JS;
+
+            // Typograms support
+            if (mParseTypograms)
+                js += Const.TYPOGRAMS_JS;
         }
 
         // Add parser api
@@ -6201,6 +7089,10 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         // Mermaid support
         if (mParseMermaid)
             js += Const.MERMAID_JS;
+
+        // Typograms support
+        if (mParseTypograms)
+            js += Const.TYPOGRAMS_JS;
 
         // Add parser api
         js = Const.PARSER_API_JS + js;
@@ -6369,7 +7261,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
 
         // Revert
         item = menu.findItem(R.id.menu_revert);
-        item.setVisible(visible);
+        item.setVisible((visible) && (mId != -1) && (hasMirror()));
 
         // Edit tool
         item = menu.findItem(R.id.menu_edit_tools);
@@ -6628,55 +7520,76 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
 
     // Handle canvas stroke
     private void handleCanvasStroke() {
-        // Instantiate an AlertDialog.Builder with its constructor
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        View view = getLayoutInflater().inflate(R.layout.bottom_sheet_canvas_strokes_dialog, null);
+        final BottomSheetDialog dialog = new BottomSheetDialog(this);
 
-        builder.setMessage("");
+        // Set dialog dim level
+        Utils.setDialogDimLevel(dialog, Const.DIALOG_DIM_LEVEL);
 
-        // Set view
-        View view = getLayoutInflater().inflate(R.layout.number_picker, null);
-        builder.setView(view);
-
-        // Setup values
-        final NumberPicker picker = (NumberPicker) view.findViewById(R.id.numbers);
-        picker.setDescendantFocusability(NumberPicker.FOCUS_BLOCK_DESCENDANTS);
+        // Setup percentages
+        ChipGroup chips = (ChipGroup) view.findViewById(R.id.canvas_strokes_chip_group);
 
         final String[] items = mCanvasStrokes.split(";");
-        int pos = Arrays.asList(items).indexOf(String.valueOf(mCanvasStroke));
+        int count = items.length;
+        boolean selected = false;
 
-        if (items.length > 0) {
-            picker.setMinValue(0);
-            picker.setMaxValue(items.length - 1);
-            picker.setDisplayedValues(items);
+        for (int i=0; i < count; i++) {
+            final String stroke = items[i];
 
-            if (pos > 0)
-                picker.setValue(pos);
+            // Sanity check
+            if (stroke.isEmpty()) {
+                continue;
+            }
 
-            picker.setWrapSelectorWheel(true);  // Wrap around
-            picker.startAnimation(mSlideDown);
+            // Setup choices
+            Chip chip = new Chip(chips.getContext());
+            chip.setId(i);
+            chip.setText(items[i]);
+            chip.setCheckable(true);
+
+            chips.addView(chip);
+
+            // Set currently selected stroke
+            if (mCanvasStroke == stroke.charAt(0)) {
+                chip.setChecked(true);
+                chip.setTag(Const.SELECTED_CANVAS_STROKE_TAG);
+                selected = true;
+            }
+
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    try {
+                        // Clear dialog dim
+                        Utils.clearDialogDimLevel(dialog);
+
+                        // Dismiss before activity goes away
+                        dialog.dismiss();
+
+                        // Make selection
+                        mCanvasStroke = stroke.charAt(0);
+                    }
+                    catch (Exception e) {
+                        e.printStackTrace();
+                    }
+                }
+            });
         }
 
-        // 2. Chain together various setter methods to set the dialog characteristics
-        builder.setPositiveButton(R.string.dialog_canvas_stroke_ok, new DialogInterface.OnClickListener() {
-            public void onClick(DialogInterface dialog, int id) {
-                // User clicked OK button
-                mCanvasStroke = items[picker.getValue()].charAt(0);
-                return;
-            }
-        });
-
-        builder.setNegativeButton(R.string.dialog_canvas_stroke_cancel, new DialogInterface.OnClickListener() {
-            public void onClick(DialogInterface dialog, int id) {
-                // Do nothing
-                return;
-            }
-        });
-
-        // 3. Get the AlertDialog from create()
-        AlertDialog dialog = builder.show();
-
-        // 4. Show the dialog
+        dialog.setContentView(chips.getRootView());
         dialog.show();
+
+        // Scroll to selected item
+        if (selected) {
+            view.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    HorizontalScrollView scrollview = view.findViewById(R.id.canvas_strokes_scrollview);
+                    Chip chip_selected = chips.findViewWithTag(Const.SELECTED_CANVAS_STROKE_TAG);
+                    scrollview.smoothScrollTo(chip_selected.getLeft() - chip_selected.getPaddingLeft(), 0);
+                }
+            }, Const.SHORT_SCROLL_DELAY);
+        }
     }
 
     // Handle drawing
@@ -6692,7 +7605,8 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         // Get canvas
         final EditText canvas = (EditText) canvas_view.findViewById(R.id.edit_canvas);
 
-        canvas.setTypeface(Typeface.MONOSPACE);
+        Typeface font = FontCache.getFromAsset(this, "RobotoMono-Light.ttf");
+        canvas.setTypeface(font);
         canvas.setTextColor(mCanvasForeground);
         canvas.setBackground(mCanvasBackground);
 
@@ -6842,7 +7756,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         canvas_mode.startAnimation(mFadeIn);
 
         // Show keyboard
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        Objects.requireNonNull(dialog.getWindow()).setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
     }
 
     // Handle show clipboard
@@ -6917,12 +7831,13 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
     // Load preferences
     protected void loadPref() {
         try {
-            mSharedPreferences = PreferenceManager.getDefaultSharedPreferences(getApplicationContext());
+            mSharedPreferences = getApplicationContext().getSharedPreferences(Const.PACKAGE + "_preferences", Context.MODE_PRIVATE);
             mSharedPreferencesEditor = mSharedPreferences.edit();
 
             mLocalRepoPath = mSharedPreferences.getString(Const.PREF_LOCAL_REPO_PATH, "");
             mBackupUri = Uri.parse(mSharedPreferences.getString(Const.PREF_BACKUP_URI, ""));
             mAutoSave = mSharedPreferences.getBoolean(Const.PREF_AUTO_SAVE, true);
+            mAutoSaveInterval = Integer.parseInt(mSharedPreferences.getString(Const.PREF_AUTO_SAVE_INTERVAL, String.valueOf(Const.AUTO_SAVE_INTERVAL)));
             mLocationAware = mSharedPreferences.getBoolean(Const.PREF_LOCATION_AWARE, false);
             mTheme = mSharedPreferences.getString(Const.PREF_THEME, Const.DEFAULT_THEME);
             mLux = mSharedPreferences.getBoolean(Const.PREF_LUX, false);
@@ -6934,6 +7849,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             mParseVue = mSharedPreferences.getBoolean(Const.PREF_PARSE_VUE, false);
             mParseAlpine = mSharedPreferences.getBoolean(Const.PREF_PARSE_ALPINE, false);
             mParseMermaid = mSharedPreferences.getBoolean(Const.PREF_PARSE_MERMAID, false);
+            mParseTypograms = mSharedPreferences.getBoolean(Const.PREF_PARSE_TYPOGRAMS, false);
             mCopyAttachmentsToRepo = mSharedPreferences.getBoolean(Const.PREF_COPY_ATTACHMENTS_TO_REPO, false);
 
             // Sanity check
@@ -6941,7 +7857,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
                 mMathUrl = getResources().getString(R.string.pref_math_url_default);
 
             // Hacks
-            mKeepDeletedCopies = mSharedPreferences.getBoolean(Const.PREF_KEEP_DELETED_COPIES, false);
+            mKeepDeletedCopies = mSharedPreferences.getBoolean(Const.PREF_KEEP_DELETED_COPIES, true);
             mShowToolBar = mSharedPreferences.getBoolean(Const.PREF_SHOW_TOOLBAR, true);
             mOpenInMarkdown = mSharedPreferences.getBoolean(Const.PREF_OPEN_IN_MARKDOWN, false);
             mNewNoteFileType = mSharedPreferences.getString(Const.PREF_NEW_NOTE_FILE_TYPE, Const.NEW_NOTE_FILE_TYPE);
@@ -6958,9 +7874,9 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
             mCanvasStrokes = mSharedPreferences.getString(Const.PREF_CANVAS_STROKES, Const.DEFAULT_CANVAS_STROKES);
             mFontSizeList = mSharedPreferences.getString(Const.PREF_FONT_SIZE_LIST, Const.DEFAULT_FONT_SIZE_LIST);
             mMarginList = mSharedPreferences.getString(Const.PREF_MARGIN_LIST, Const.DEFAULT_MARGIN_LIST);
-            mEvalBuiltInVariables = mSharedPreferences.getBoolean(Const.PREF_EVAL_BUILT_IN_VARIALBES, false);
+            mEvalBuiltInVariables = mSharedPreferences.getBoolean(Const.PREF_EVAL_BUILT_IN_VARIABLES, false);
             mOled = mSharedPreferences.getBoolean(Const.PREF_OLED, false);
-            mWorkingSetSize= Integer.valueOf(mSharedPreferences.getString(Const.PREF_WORKING_SET_SIZE, String.valueOf(Const.WORKING_SET_SIZE)));
+            mWorkingSetSize= Integer.parseInt(mSharedPreferences.getString(Const.PREF_WORKING_SET_SIZE, String.valueOf(Const.WORKING_SET_SIZE)));
             mLabMode = mSharedPreferences.getBoolean(Const.PREF_LAB_MODE, false);
 
             // Sanity checks
@@ -7123,8 +8039,16 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         }
     }
 
+    // Handle attach file
+    protected void handleAttachFile() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        startActivityForResult(intent, Const.REQUEST_CODE_ATTACH_FILE);
+    }
+
     // Handle funnel
-    private synchronized void handleFunnel() {
+    private void handleFunnel() {
         // Instantiate an AlertDialog.Builder with its constructor
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
 
@@ -7139,9 +8063,9 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         search_str.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
 
         // Setup autocomlete
-        String[] tags = mDatasource.getAllActiveRecordsTitles(Const.SORT_BY_ACCESSED, Const.SORT_DESC);
+        String[] titles = mDatasource.getAllActiveRecordsNaturalTitles(Const.SORT_ASC);
         ArrayAdapter<String> adapter =
-                new ArrayAdapter<String>(this, R.layout.dropdown_list_item, tags);
+                new ArrayAdapter<String>(this, R.layout.dropdown_list_item, titles);
         search_str.setAdapter(adapter);
         search_str.requestFocus();
 
@@ -7153,6 +8077,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         search_str.setText("");
 
         search_str.setHint(getResources().getString(R.string.hint_funnel));
+        search_str.setTextColor(ContextCompat.getColor(this, R.color.theme_control_activated));
         search_str.setSingleLine();
 
         // Select all for easy correction
@@ -7221,11 +8146,11 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         search_str.startAnimation(mZoomIn);
 
         // Show keyboard
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        Objects.requireNonNull(dialog.getWindow()).setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
 
     // Handle markdown local search
-    private synchronized void handleMarkdownLocalFind() {
+    private void handleMarkdownLocalFind() {
         // Instantiate an AlertDialog.Builder with its constructor
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
 
@@ -7254,6 +8179,7 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         search_str.setText(mCriteria);
 
         search_str.setHint(getResources().getString(R.string.hint_chip_local_find));
+        search_str.setTextColor(ContextCompat.getColor(this, R.color.theme_control_activated));
         search_str.setSingleLine();
 
         // Select all for easy correction
@@ -7311,12 +8237,21 @@ public class DisplayDBEntry extends AppCompatActivity implements PopupMenu.OnMen
         search_str.startAnimation(mZoomIn);
 
         // Show keyboard
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        Objects.requireNonNull(dialog.getWindow()).setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
 
     // Get date format (wrapper)
     protected SimpleDateFormat getDateFormat() {
         return Utils.getDateFormat(this, mCustomDateFormat);
+    }
+
+    // Sync local repo
+    protected boolean syncLocalRepo() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+            return true;
+        }
+
+        return false;
     }
 
     // Check mirror existence

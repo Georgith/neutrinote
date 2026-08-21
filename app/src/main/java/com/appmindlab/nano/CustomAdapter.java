@@ -103,7 +103,7 @@ public class CustomAdapter extends RecyclerView.Adapter<CustomAdapter.ViewHolder
             if ((criteria != null) && (criteria.length() == 1) && (Character.isLetter(criteria.charAt(0))))
                 len = 2;
 
-            return entry.getTitle().substring(0, len).toUpperCase(Locale.getDefault());
+            return Utils.getFirstSymbol(entry.getTitle(), len);
         }
         else {
             if (criteria.equals(Const.ACCESSED_AFTER_FILTER))
@@ -260,7 +260,7 @@ public class CustomAdapter extends RecyclerView.Adapter<CustomAdapter.ViewHolder
                 if ((metadata == null) || (metadata.length() == 0)) {
                     color = ContextCompat.getColor(DBApplication.getAppContext(), R.color.no_metadata_icon_background);
                     try {
-                        drawable = TextDrawable.builder().buildRound(String.valueOf(title.charAt(0)).toUpperCase(Locale.getDefault()), color);
+                        drawable = TextDrawable.builder().buildRound(Utils.getFirstSymbol(title, 1), color);
                     }
                     catch (Exception e) {
                         e.printStackTrace();
@@ -272,7 +272,7 @@ public class CustomAdapter extends RecyclerView.Adapter<CustomAdapter.ViewHolder
                     ColorGenerator generator = ColorGenerator.MATERIAL;
                     color = generator.getColor(metadata.toLowerCase(Locale.getDefault()));
                     mMetadata.setVisibility(View.VISIBLE);
-                    drawable = TextDrawable.builder().buildRound(String.valueOf(title.charAt(0)).toUpperCase(Locale.getDefault()), color);
+                    drawable = TextDrawable.builder().buildRound(Utils.getFirstSymbol(title, 1), color);
                 }
 
                 mImage.setImageDrawable(drawable);
@@ -283,12 +283,18 @@ public class CustomAdapter extends RecyclerView.Adapter<CustomAdapter.ViewHolder
         public void updateSize(long size) {
             mSize.setText(Utils.readableFileSize(size));
 
-            if (size > Const.WARN_FILE_SIZE)
-                mSize.setTextColor(ContextCompat.getColor(DBApplication.getAppContext(), R.color.list_item_size_warn));
+            if (size > Const.SEVERE_FILE_SIZE)
+                mSize.setTextColor(ContextCompat.getColor(DBApplication.getAppContext(), R.color.list_item_size_severe));
             else if (size > Const.CRITICAL_FILE_SIZE)
                 mSize.setTextColor(ContextCompat.getColor(DBApplication.getAppContext(), R.color.list_item_size_critical));
-            else if (size > Const.SEVERE_FILE_SIZE)
-                mSize.setTextColor(ContextCompat.getColor(DBApplication.getAppContext(), R.color.list_item_size_severe));
+            else if (size > Const.WARN_FILE_SIZE)
+                mSize.setTextColor(ContextCompat.getColor(DBApplication.getAppContext(), R.color.list_item_size_warn));
+            else if (size > Const.EARLY_WARN_FILE_SIZE)
+                mSize.setTextColor(ContextCompat.getColor(DBApplication.getAppContext(), R.color.list_item_size_early_warn));
+            else if (size > Const.MEDIUM_FILE_SIZE)
+                mSize.setTextColor(ContextCompat.getColor(DBApplication.getAppContext(), R.color.list_item_size_medium));
+            else if (size > Const.MARGINAL_FILE_SIZE)
+                mSize.setTextColor(ContextCompat.getColor(DBApplication.getAppContext(), R.color.list_item_size_marginal));
         }
 
         // Minify
@@ -630,6 +636,7 @@ public class CustomAdapter extends RecyclerView.Adapter<CustomAdapter.ViewHolder
     // Handle deletion
     private void handleDeletion() {
         int count = 0;
+        String msg = "";
 
         // Reset undo list
         mUndoable = new ArrayList<>();
@@ -644,7 +651,15 @@ public class CustomAdapter extends RecyclerView.Adapter<CustomAdapter.ViewHolder
         }
 
         // Show undo bar
-        Snackbar.make(mActivity.findViewById(R.id.coordinator), count + DBApplication.getAppContext().getResources().getString(R.string.status_items_deleted), Snackbar.LENGTH_SHORT).setCallback(
+        if (count == 0)
+            return;
+        else if (count == 1)
+            msg = getItem(mUndoable.get(0)).getTitle() + DBApplication.getAppContext().getResources().getString(R.string.status_deleted_remotely);
+        else
+            msg = count + DBApplication.getAppContext().getResources().getString(R.string.status_items_deleted);
+
+        // Show undo bar
+        Snackbar.make(mActivity.findViewById(R.id.coordinator), msg, Snackbar.LENGTH_SHORT).setCallback(
                 new Snackbar.Callback() {
                     @Override
                     public void onDismissed(Snackbar snackbar, int event) {
@@ -681,8 +696,10 @@ public class CustomAdapter extends RecyclerView.Adapter<CustomAdapter.ViewHolder
             count++;
         }
 
-        if (count > 0)
+        if (count > 1)
             Toast.makeText(DBApplication.getAppContext(), count + DBApplication.getAppContext().getResources().getString(R.string.status_items_deleted), Toast.LENGTH_SHORT).show();
+        else if (count == 1)
+            Toast.makeText(DBApplication.getAppContext(), getItem(mUndoable.get(0)).getTitle() + DBApplication.getAppContext().getResources().getString(R.string.status_deleted_remotely), Toast.LENGTH_SHORT).show();
         else
             Toast.makeText(DBApplication.getAppContext(), DBApplication.getAppContext().getResources().getString(R.string.info_select_one), Toast.LENGTH_SHORT).show();
     }
@@ -848,6 +865,10 @@ public class CustomAdapter extends RecyclerView.Adapter<CustomAdapter.ViewHolder
         // Instantiate an AlertDialog.Builder with its constructor
         AlertDialog.Builder builder = new AlertDialog.Builder(mActivity);
 
+        // Multi-window mode
+        boolean multiWindowMode = Utils.checkMultiWindowMode(mActivity);
+        String delim = multiWindowMode ? Const.EMPTY_SYM : Const.NEWLINE;
+
         // Chain together various setter methods to set the dialog characteristics
         String msg = DBApplication.getAppContext().getResources().getString(R.string.dialog_metadata_message);
 
@@ -864,13 +885,13 @@ public class CustomAdapter extends RecyclerView.Adapter<CustomAdapter.ViewHolder
 
         // Remember the selected items at this point before they go away
         final ArrayList<Long> ids = new ArrayList<Long>();
-        String titles = Const.NEWLINE;
+        String titles = delim;
         for (int i=0, j=-1; i < getItemCount(); i++) {
             if (mMultiSelector.isSelected(i, 0)) {
                 ids.add(getItem(i).getId());
 
                 // Selected titles
-                titles = titles + Const.BULLET_SYM + getItem(i).getTitle() + Const.NEWLINE;
+                titles = titles + Const.BULLET_SYM + getItem(i).getTitle() + delim;
 
                 // Set default metadata
                 if (j == -1) {
@@ -878,6 +899,12 @@ public class CustomAdapter extends RecyclerView.Adapter<CustomAdapter.ViewHolder
                     j = i;
                 }
             }
+        }
+
+        // Truncate in multiwindow mode
+        if (multiWindowMode) {
+            if (titles.length() > Const.DIALOG_PREVIEW_LEN)
+                titles = Utils.subStringWordBoundary(titles, 0, Const.DIALOG_PREVIEW_LEN - 1) + Const.DIALOG_PREVIEW_MORE_SYM;
         }
 
         msg = titles + Const.NEWLINE + msg;
@@ -970,8 +997,17 @@ public class CustomAdapter extends RecyclerView.Adapter<CustomAdapter.ViewHolder
             }
         }
 
-        if (count > 0)
+        if (count > 0) {
+            // Set pending fresh flag
+            try {
+                if (mActivity != null)
+                    mActivity.setPendingStatus(true);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+
             Toast.makeText(DBApplication.getAppContext(), count + DBApplication.getAppContext().getResources().getString(R.string.status_items_updated), Toast.LENGTH_SHORT).show();
+        }
         else
             Toast.makeText(DBApplication.getAppContext(), DBApplication.getAppContext().getResources().getString(R.string.info_select_one), Toast.LENGTH_SHORT).show();
 
@@ -1056,7 +1092,9 @@ public class CustomAdapter extends RecyclerView.Adapter<CustomAdapter.ViewHolder
         try {
             String font_family = mSharedPreferences.getString(Const.PREF_FONT_FAMILY, Const.DEFAULT_FONT_FAMILY);
 
-            if (font_family.equals("Monospace")) {
+            if (font_family.equals(Const.SYSTEM_FONT_NAME)) {
+                holder.mContent.setTypeface(Typeface.DEFAULT);
+            } else if (font_family.equals("Monospace")) {
                 holder.mContent.setTypeface(Typeface.MONOSPACE);
             } else if (font_family.equals("Serif")) {
                 holder.mContent.setTypeface(Typeface.SERIF);
@@ -1203,6 +1241,10 @@ public class CustomAdapter extends RecyclerView.Adapter<CustomAdapter.ViewHolder
             DBEntry entry = results.get(0);
             String[] fonts = entry.getContent().split(Const.BLANK_LINE);
             for (int i=0; i < fonts.length; i++) {
+                // Skip if commented out
+                if (fonts[i].startsWith(Const.COMMENT_SYM))
+                    continue;
+
                 // Load parameters, each separated by a newline
                 String[] params = fonts[i].split(Const.NEWLINE);
 

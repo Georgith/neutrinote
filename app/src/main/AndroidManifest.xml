@@ -18,16 +18,23 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <queries>
-        <package android:name="com.socialnmobile.colordict" />
-        <package android:name="itkach.aard2" />
-        <package android:name="org.sufficientlysecure.keychain" />
-        <package android:name="com.google.android.calendar" />
-        <package android:name="com.google.android.apps.translate" />
-        <package android:name="com.concept1tech.instalate" />
-        <package android:name="com.diotek.sec.lookup.dictionary" />
-        <package android:name="io.github.subhamtyagi.ocr" />
         <package android:name="com.android.chrome" />
+        <package android:name="com.concept1tech.instalate" />
+        <package android:name="com.deepl.mobiletranslator" />
+        <package android:name="com.diotek.sec.lookup.dictionary" />
+        <package android:name="com.google.android.apps.translate" />
+        <package android:name="com.google.android.calendar" />
+        <package android:name="com.google.ar.lens" />
+        <package android:name="com.socialnmobile.colordict" />
+        <package android:name="com.xtreak.notificationdictionary" />
+        <package android:name="de.reimardoeffinger.quickdic" />
+        <package android:name="io.github.subhamtyagi.ocr" />
+        <package android:name="org.fossify.calendar" />
+        <package android:name="itkach.aard2" />
+        <package android:name="org.kiwix.kiwixmobile" />
         <package android:name="org.mozilla.firefox" />
+        <package android:name="org.sufficientlysecure.keychain" />
+        <package android:name="ws.xsoh.etar" />
         <intent>
             <action android:name="colordict.intent.action.SEARCH" />
             <data android:mimeType="text/plain" />
@@ -58,6 +65,11 @@
         <meta-data
             android:name="android.allow_multiple_resumed_activities"
             android:value="false" />
+
+        <provider
+            android:name=".DBEntryProvider"
+            android:authorities="com.appmindlab.nano.DBEntryProvider"
+            />
 
         <provider android:name=".SuggestionProvider"
             android:authorities="com.appmindlab.nano.SuggestionProvider" />
@@ -166,7 +178,7 @@
         <activity
             android:name=".DisplayDBEntry"
             android:label=""
-            android:configChanges="orientation"
+            android:configChanges="screenSize|smallestScreenSize|orientation|screenLayout"
             android:hardwareAccelerated="true"
             android:windowSoftInputMode="stateHidden"
             android:parentActivityName=".MainActivity"
@@ -192,7 +204,7 @@
             android:exported="true">
         </activity>
 
-        <receiver
+        <!-- receiver
             android:name="BackupScheduleReceiver"
             android:exported="true">
             <intent-filter>
@@ -201,8 +213,7 @@
             <intent-filter>
                 <action android:name="com.appmindlab.nano.ACTION_SCHEDULE_BACKUP" />
             </intent-filter>
-        </receiver>
-
+        </receiver -->
 
         <receiver
             android:name="BackupServiceReceiver"
@@ -238,7 +249,7 @@
         </receiver>
 
         <receiver
-            android:name="DisplaySettingsReceiver"
+            android:name=".DisplaySettingsReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="com.appmindlab.nano.ACTION_CHANGE_DISPLAY_SETTINGS" />
@@ -308,14 +319,6 @@
         <meta-data android:name="com.sec.android.multiwindow.DEFAULT_SIZE_H" android:value="598.0dip" />
         <meta-data android:name="com.sec.android.multiwindow.MINIMUM_SIZE_W" android:value="632.0dip" />
         <meta-data android:name="com.sec.android.multiwindow.MINIMUM_SIZE_H" android:value="598.0dip" />
-
-        <activity android:name="com.journeyapps.barcodescanner.CaptureActivity"
-            android:clearTaskOnLaunch="true"
-            android:screenOrientation="sensorLandscape"
-            android:stateNotNeeded="true"
-            android:theme="@style/zxing_CaptureTheme"
-            android:windowSoftInputMode="stateAlwaysHidden"
-            android:exported="false"/>
     </application>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 </manifest>

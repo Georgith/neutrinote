@@ -11,6 +11,7 @@ import android.database.DatabaseUtils;
 import android.database.SQLException;
 import android.database.sqlite.SQLiteDatabase;
 import android.util.Base64;
+import android.util.Log;
 
 import java.io.File;
 import java.io.UnsupportedEncodingException;
@@ -132,7 +133,7 @@ public class DataSource {
         return DatabaseUtils.queryNumEntries(mDatabase, DBHelper.TABLE);
     }
 
-    public synchronized boolean isOpen() {
+    public boolean isOpen() {
         return (mDatabase.isOpen());
     }
 
@@ -1183,7 +1184,7 @@ public class DataSource {
     // Get title for the next new note
     public String getNextNewNoteTitle(Context context) {
         String title = Utils.makeNextFileName(context, Utils.getNewNoteTitleTemplate(context));
-        int count;
+        int count, next = 0;
 
         Cursor cursor = mDatabase.query(DBHelper.TABLE,
                 contentlessColumns,
@@ -1200,10 +1201,10 @@ public class DataSource {
                 cursor.moveToFirst();
                 DBEntry entry = cursorToContentlessRecord(cursor);
                 String temp = entry.getTitle();
-                count = Integer.parseInt(temp.substring(temp.indexOf("(")+1, temp.indexOf(")")));
+                next = Integer.parseInt(temp.substring(temp.indexOf("(")+1, temp.indexOf(")")));
             }
 
-            title = title.replace("%", Integer.toString(count+1));
+            title = title.replace("%", Integer.toString(Math.max(count, next)+1));
         }
         finally {
             // Make sure to close the cursor
@@ -1241,13 +1242,81 @@ public class DataSource {
         return results;
     }
 
+    // Remove duplicates
+    protected void removeDuplicateRecords(boolean fileNameAsTitle) {
+        Cursor cursor;
+        String qry;
+
+        // Handle simple duplicates
+        qry = "DELETE FROM " + DBHelper.TABLE;
+        qry += " WHERE " + DBHelper.COLUMN_ID + " NOT IN ";
+        qry += " (";
+        qry += "   SELECT min(" + DBHelper.COLUMN_ID + ") ";
+        qry += "   FROM " + DBHelper.TABLE;
+        qry += "   GROUP BY " + DBHelper.COLUMN_TITLE + ", " + DBHelper.COLUMN_CONTENT;
+        qry += " )";
+
+        cursor = mDatabase.rawQuery(qry, null);
+
+        Log.d(Const.TAG, "nano - removeDuplicateRecords, qry: " + qry + ", cursor: " + cursor.getCount());
+
+        // Handle system generated duplicates
+        if (fileNameAsTitle) {
+            qry = "UPDATE " + DBHelper.TABLE;
+            qry += " SET " + DBHelper.COLUMN_DELETED + " = 1";
+            qry += " WHERE " + DBHelper.COLUMN_ID + " IN ";
+            qry += " (";
+
+            qry += "   SELECT " + DBHelper.COLUMN_ID + " ";
+            qry += "   FROM " + DBHelper.TABLE;
+            qry += "   WHERE " + DBHelper.COLUMN_TITLE + " GLOB '" + Const.FILE_DUPLICATES_PATTERN + "'";
+            qry += " )";
+
+            cursor = mDatabase.rawQuery(qry, null);
+
+            Log.d(Const.TAG, "nano - removeDuplicateRecords, qry: " + qry + ", cursor: " + cursor.getCount());
+        }
+
+        cursor.close();
+    }
+
+    // Remove app data conflicts
+    protected void removeAppDataConflicts() {
+        Cursor cursor;
+        String qry;
+
+        qry =  "UPDATE " + DBHelper.TABLE;
+        qry += " SET " + DBHelper.COLUMN_DELETED + " = 1";
+        qry += " WHERE " + DBHelper.COLUMN_ID + " IN ";
+        qry += " (";
+        qry += "   SELECT " + DBHelper.COLUMN_ID + " ";
+        qry += "   FROM " + DBHelper.TABLE;
+        qry += "   WHERE " + DBHelper.COLUMN_TITLE + " GLOB '" + Const.APP_DATA_CONFLICT_PATTERN + "'";
+        qry += " )";
+
+        cursor = mDatabase.rawQuery(qry, null);
+
+        Log.d(Const.TAG, "nano - removeAppDataConflicts, qry: " + qry + ", cursor: " + cursor.getCount());
+
+        cursor.close();
+    }
+
+    // Check whether natural sort can be applied
+    protected boolean naturalSortSafe(String criteria, String orderBy) {
+        return ((orderBy.endsWith(Const.SORT_BY_TITLE)) && (criteria.startsWith(Const.TITLEREGONLY)) && (!criteria.contains(":*") && (!criteria.contains(":?"))));
+    }
+
     // Search records
     protected Cursor searchRecordsCursor(String criteria, String orderBy, String orderDirection, String mode) {
         Cursor cursor;
         String[] columns = getColumns(mode);
 
         // Apply order by prefix
-        orderBy = getOrderByPrefix() + orderBy;
+        if (naturalSortSafe(criteria, orderBy)) {
+            orderBy = getOrderByPrefix() + "LENGTH(" + DBHelper.COLUMN_TITLE + ") " + orderDirection + ", " + orderBy;
+        }
+        else
+            orderBy = getOrderByPrefix() + orderBy;
 
         if (criteria.startsWith(Const.TITLEONLY)) {
             criteria = Utils.cleanCriteria(criteria);
@@ -1641,7 +1710,7 @@ public class DataSource {
             // Build template
             if (parts.length == 1) {  // Only search the title
                 qry = "(" + DBHelper.COLUMN_TITLE + " LIKE ?)";
-                parts[0] = parts[0].trim();
+                parts[0] = "%" + parts[0].trim() + "%";
             }
 
             else {
@@ -1650,7 +1719,7 @@ public class DataSource {
                         temp = temp + DBHelper.COLUMN_CONTENT + " LIKE ? ";
                     }
                     else {
-                        temp = temp + DBHelper.COLUMN_CONTENT + " LIKE ? OR ";
+                        temp = temp + DBHelper.COLUMN_CONTENT + " LIKE ? AND ";
                     }
                 }
 
@@ -1658,7 +1727,48 @@ public class DataSource {
                 qry = "(" + DBHelper.COLUMN_TITLE + " LIKE ?) AND (" + temp + ")";
 
                 // Build criteria
-                parts[0] = parts[0].trim();
+                parts[0] = "%" + parts[0].trim() + "%";
+                for (int i=1; i < parts.length; i++) {
+                    parts[i] = '%' + parts[i].trim() + '%';
+                }
+            }
+
+            cursor = mDatabase.query(DBHelper.TABLE,
+                    getSearchColumns(mode),
+                    qry,
+                    parts,
+                    null,
+                    null,
+                    orderBy + " " + orderDirection);
+        }
+        else if (criteria.startsWith(Const.SCOPEQUERY)) {
+            criteria = Utils.cleanCriteria(criteria);
+
+            String[] parts = criteria.split(",");
+            String temp = "";
+            String qry;
+
+            // Build template
+            if (parts.length == 1) {  // Only search the metadata
+                qry = "(" + DBHelper.COLUMN_METADATA + " LIKE ?)";
+                parts[0] = "%" + parts[0].trim() + "%";
+            }
+
+            else {
+                for (int i=1; i < parts.length; i++) {  // The first must match metadata
+                    if (i == parts.length-1) {
+                        temp = temp + DBHelper.COLUMN_CONTENT + " LIKE ? ";
+                    }
+                    else {
+                        temp = temp + DBHelper.COLUMN_CONTENT + " LIKE ? AND ";
+                    }
+                }
+
+                // Query template
+                qry = "(" + DBHelper.COLUMN_METADATA + " LIKE ?) AND (" + temp + ")";
+
+                // Build criteria
+                parts[0] = "%" + parts[0].trim() + "%";
                 for (int i=1; i < parts.length; i++) {
                     parts[i] = '%' + parts[i].trim() + '%';
                 }
@@ -1757,8 +1867,48 @@ public class DataSource {
             cursor.close();
         }
 
-        // Sort the list
-        Collections.sort(results);
+        // Prepare the results
+        titles = new String[results.size()];
+        results.toArray(titles);
+        return titles;
+    }
+
+    // Get natural titles
+    public String[] getAllActiveRecordsNaturalTitles(String orderDirection) {
+        List<String> results = new ArrayList<String>();
+        String[] titles;
+        String title;
+        String orderBy;
+
+        // Set sort orders
+        orderBy = "LENGTH(" + DBHelper.COLUMN_TITLE + ") " + orderDirection + ", " + Const.SORT_BY_TITLE + " COLLATE NOCASE";
+
+        Cursor cursor = mDatabase.query(DBHelper.TABLE,
+                new String[] {DBHelper.COLUMN_TITLE},
+                "(" + DBHelper.COLUMN_DELETED + " = 0) AND (" + DBHelper.COLUMN_TITLE + " NOT LIKE ?)" + " AND " + Const.EXCLUDE_LARGE_FILES,
+                new String[] {getFilter()},
+                null,
+                null,
+                orderBy + " " + orderDirection);
+
+        try {
+            cursor.moveToFirst();
+            while (!cursor.isAfterLast()) {
+                title = cursor.getString(0).trim();
+
+                if (title.length() > 0) {
+                    if (!(results.contains(title)))
+                        results.add(title);
+                }
+                cursor.moveToNext();
+            }
+        }
+        finally {
+            // Make sure to close the cursor
+            cursor.close();
+        }
+
+        // Prepare the results
         titles = new String[results.size()];
         results.toArray(titles);
         return titles;
@@ -1811,7 +1961,7 @@ public class DataSource {
 
         Cursor cursor = mDatabase.query(DBHelper.TABLE,
                 new String[] {DBHelper.COLUMN_ID},
-                "( " + DBHelper.COLUMN_MODIFIED + op + filter + ") AND (" + DBHelper.COLUMN_DELETED + " = 0) AND " + Const.EXCLUDE_LARGE_FILES,
+                "( " + DBHelper.COLUMN_MODIFIED + op + filter + ") AND (" + DBHelper.COLUMN_DELETED + " = 0)",
                 null,
                 null,
                 null,
@@ -1825,6 +1975,38 @@ public class DataSource {
                 if (!(results.contains(id)))
                     results.add(id);
 
+                cursor.moveToNext();
+            }
+        }
+        finally {
+            // Make sure to close the cursor
+            cursor.close();
+        }
+
+        return results;
+    }
+
+    // Get titles based on last modified time
+    // Note: include hidden files
+    public ArrayList<DBEntry> getAllActiveRecordsTitlesByLastModified(String orderBy, String orderDirection, long filter, String op) {
+        ArrayList<DBEntry> results = new ArrayList<>();
+
+        // Apply order by prefix
+        orderBy = getOrderByPrefix() + orderBy;
+
+        Cursor cursor = mDatabase.query(DBHelper.TABLE,
+                minimalColumns,
+                "( " + DBHelper.COLUMN_MODIFIED + op + filter + ") AND (" + DBHelper.COLUMN_DELETED + " = 0)",
+                null,
+                null,
+                null,
+                orderBy + " " + orderDirection);
+
+        try {
+            cursor.moveToFirst();
+            while (!cursor.isAfterLast()) {
+                DBEntry entry = cursorToMinimalRecord(cursor);
+                results.add(entry);
                 cursor.moveToNext();
             }
         }

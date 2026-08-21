@@ -68,6 +68,7 @@
     <string name="menu_save">保存</string>
     <string name="menu_revert">撤销</string>
     <string name="menu_share">分享</string>
+    <string name="menu_mirror_pull">拉入</string>
 
     <string name="menu_edit_tools">工具箱</string>
     <string name="menu_markdown_symbols">Markdown符号</string>
@@ -103,8 +104,8 @@
     <string name="status_no_location_data">没有位置信息。</string>
     <string name="status_no_status">没有状态。</string>
     <string name="status_no_change">没有改变。</string>
-    <string name="status_no_note">没有找到笔记。</string>
-    <string name="status_empty">¯\\_(ツ)_/¯\u000A没有数据。</string>
+    <string name="status_no_note">没有找到笔记。\u0020≧(◕_◕)≦</string>
+    <string name="status_empty">¯\\_(ツ)_/¯\u000A没有数据。\u0020<font color="#00FF00">\u21BB</font></string>
 
     <string name="status_more_items">更多...</string>
     <string name="status_imported_count">\u0020项目 从\u0020 导入的</string>
@@ -167,10 +168,10 @@
 
     <string name="status_restart_app">请重启 neutriNote。</string>
 
-    <string name="widget_empty_view_text">没有记录</string>
+    <string name="widget_empty_view_text">\u21BB没有记录</string>
     <string name="status_empty_clipboard">剪贴板为空。</string>
 
-    <string name="scrapbook_paste">粘贴</string>
+    <string name="scrapbook_write">写</string>
     <string name="scrapbook_goto">跳转</string>
     <string name="scrapbook_cancel">取消</string>
     <string name="status_scrapbook_updated">\u0020已更新。</string>
@@ -196,6 +197,7 @@
     <string name="error_network">无网络。</string>
     <string name="error_json">JSON错误。</string>
     <string name="error_resource_not_found">请求的资源未找到。</string>
+    <string name="error_no_app_to_open">找不到可打开此的应用程序。</string>
     <string name="error_unexpected">意外错误。</string>
     <string name="error_login">登陆失败,状态: </string>
     <string name="error_empty_title">请输入一个标题。</string>
@@ -334,6 +336,11 @@
     <string name="dialog_revert_message">确认还原到上一个版本?</string>
     <string name="dialog_revert_ok">还原</string>
     <string name="dialog_revert_cancel">不要还原</string>
+    <string name="dialog_revert_neutral">拉入</string>
+
+    <string name="dialog_mirror_pull_message">加载镜像版本？</string>
+    <string name="dialog_mirror_pull_ok">确认</string>
+    <string name="dialog_mirror_pull_cancel">取消</string>
 
     <string name="dialog_reload_title">检查到远程修改</string>
     <string name="dialog_reload_message">你想重新加载吗?</string>
@@ -492,6 +499,7 @@
     <string name="dialog_show_shortcuts_title">快捷方式</string>
     <string name="dialog_show_shortcuts_not_found">没有找到</string>
     <string name="dialog_show_shortcuts_ok">确认</string>
+    <string name="dialog_show_shortcuts_neutral">跳转</string>
 
     <string name="dialog_revision_summary_ok">确认</string>
 
@@ -504,9 +512,9 @@
     <string name="button_ok">确认</string>
     <string name="button_cancel">取消</string>
 
-    <string name="button_indent">\u2192</string>
+    <string name="button_indent">\u21FE</string>
     <string name="button_indent_description">缩进</string>
-    <string name="button_unindent">\u2190</string>
+    <string name="button_unindent">\u21FD</string>
     <string name="button_unindent_description">取消缩进</string>
     <string name="button_hash">\u0023</string>
     <string name="button_asterisk">\u002A</string>
@@ -590,6 +598,9 @@
     <string name="button_image_description">插入图片</string>
     <string name="button_ocr">\uF140</string>
     <string name="button_ocr_description">OCR</string>
+
+    <string name="button_attach">\uF0C6</string>
+    <string name="button_attach_description">附加文件</string>
 
     <string name="button_define">\uF02D</string>
     <string name="button_define_description">定义</string>
